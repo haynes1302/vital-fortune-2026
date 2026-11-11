@@ -1,0 +1,6 @@
+{
+  "name": "Gala Fortune - Company Lucky Draw",
+  "description": "Festive company lucky draw web app with real-time atomic prize distribution, Excel inventory management, and celebration animations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

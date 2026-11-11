@@ -1,0 +1,37 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Local runtime data and backups
+data/
+*.bak
+*.backup
+
+# Source code backups
+*.bak_*
+*.bak
+*.backup
+
+# Legacy Firebase configuration
+firebase-applet-config.json
+firebase-blueprint.json
+firestore.rules
+
+# Exclude environment example until reviewed
+.env.example
+
+# Historical development and patch scripts
+patch_*.cjs
+fix_*.cjs
+enable_*.cjs
+add_*.cjs
+check_*.cjs
+CHECK103C_R2_STATIC_AUDIT.js
+
+# Exclude historical SQL scripts from public assets
+public/assets/aistudio/*.sql

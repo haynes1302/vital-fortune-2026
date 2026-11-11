@@ -1,0 +1,109 @@
+@import "tailwindcss";
+@import url('https://fonts.cdnfonts.com/css/neue-montreal');
+
+@layer base {
+  body {
+    font-family: 'Roboto', 'Neue Montreal', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: #050811;
+    color: #f1f5f9;
+  }
+
+  h1, h2, h3, h4, h5, h6, .font-serif-gala, .font-display {
+    font-family: 'Neue Montreal', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-feature-settings: "ss01", "cv05";
+  }
+}
+
+/* Custom festive gala animations */
+@keyframes goldShimmer {
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
+}
+
+.gold-gradient-text {
+  background: linear-gradient(135deg, #fff275 0%, #ffd700 25%, #ffae19 50%, #ffd700 75%, #fff275 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: goldShimmer 6s linear infinite;
+}
+
+.gold-border-glow {
+  box-shadow: 0 0 25px -5px rgba(234, 179, 8, 0.35), 0 0 10px -2px rgba(245, 158, 11, 0.4);
+}
+
+.crimson-glow {
+  box-shadow: 0 0 35px -5px rgba(225, 29, 72, 0.35);
+}
+
+@keyframes floatBob {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(1deg);
+  }
+}
+
+.animate-float-slow {
+  animation: floatBob 4s ease-in-out infinite;
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+.animate-pulse-glow {
+  animation: pulseGlow 3s ease-in-out infinite;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #090d1a;
+}
+::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d97706;
+}
+
+/* Print Stylesheet for Voucher */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  header, nav, footer, .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .voucher-printable {
+    box-shadow: none !important;
+    border: 3px double #b45309 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    page-break-inside: avoid;
+  }
+}
