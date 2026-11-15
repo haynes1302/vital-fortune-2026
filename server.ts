@@ -571,7 +571,7 @@ async function startServer() {
       'GET /admin/top-prizes', 'POST /admin/set-top-count', 'POST /admin/set-top-prizes',
       'POST /admin/edit-prize-item',
       'GET /admin/activation-recovery-status', 'GET /admin/activation-recovery-preflight', 'POST /admin/activation-recovery-review', 'POST /admin/set-setup-code',
-      'POST /admin/record-stage-winner',
+      'POST /admin/record-stage-winner', 'POST /admin/reset-draws',
     ]);
     if (!allowed.has(`${req.method} ${endpoint}`)) {
       return res.status(503).json({ success: false, error: 'STAGING_OPERATION_NOT_MIGRATED',
@@ -760,6 +760,40 @@ async function startServer() {
           drawRecords: records, isEnded: Boolean(d.eventSettings?.is_ended),
           lastUpdated: d.eventSettings?.updated_at || new Date().toISOString(), topPrizes,
         } });
+      }
+      // Staging-only: reset draw history and restore inventory through Supabase.
+      if (req.method === 'POST' && endpoint === '/admin/reset-draws') {
+        if (!admin) return deny();
+
+        if (req.body?.confirmation !== 'RESET ALL DRAWS') {
+          return res.status(400).json({
+            success: false,
+            committed: false,
+            error: 'RESET_CONFIRMATION_REQUIRED'
+          });
+        }
+
+        const { data, error } = await client.rpc('reset_draw_records_v1', {
+          p_confirmation: req.body.confirmation
+        });
+
+        if (error) return dbFailure(error);
+
+        if (data?.success !== true || data?.committed !== true) {
+          return res.status(502).json({
+            success: false,
+            committed: false,
+            error: 'RESET_OUTCOME_UNCONFIRMED'
+          });
+        }
+
+        return res.json({
+          success: true,
+          committed: true,
+          deletedDrawRecords: data.deletedDrawRecords,
+          totalUnits: data.totalUnits,
+          availableUnits: data.availableUnits
+        });
       }
       if (req.method === 'POST' && endpoint === '/draw') {
         if (!employee) return deny();

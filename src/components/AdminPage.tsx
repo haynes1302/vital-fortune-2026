@@ -825,9 +825,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           <div className="relative group">
             <button
-              disabled
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800/50 border border-slate-700/50 text-slate-400 text-xs font-semibold cursor-not-allowed opacity-60 transition-all select-none"
-              title="Temporarily locked: Resetting draws is disabled during Supabase database migration to prevent draw history loss."
+              type="button"
+              onClick={() => setShowResetDrawsModal(true)}
+              disabled={actionLoading}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-950/40 border border-rose-700/50 text-rose-300 text-xs font-semibold hover:bg-rose-900/40 disabled:opacity-50 transition-all"
+              title="Reset completed draws and restore prize availability"
             >
               <Lock className="w-3.5 h-3.5 text-rose-400/80" />
               <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
@@ -1740,8 +1742,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="mb-5 p-3 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-200 text-xs flex items-start gap-2.5 text-left">
               <Lock className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <div>
-                <strong className="block text-rose-300 font-semibold mb-0.5">Migration Safety Lock Active</strong>
-                <span>Resetting draw records is temporarily locked during the Supabase database migration to prevent draw history loss or split-brain state divergence.</span>
+                <strong className="block text-rose-300 font-semibold mb-0.5">Permanent Reset Warning</strong>
+                <span>This permanently deletes completed draw records and restores prize availability in Supabase. Export a backup before proceeding. Do not retry if the result is uncertain.</span>
               </div>
             </div>
 
@@ -1753,11 +1755,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 Close
               </button>
               <button
-                disabled
-                className="flex-1 py-2.5 rounded-xl bg-rose-950/40 border border-rose-800/40 text-rose-400 text-xs font-bold transition-colors cursor-not-allowed opacity-50 flex items-center justify-center gap-1.5"
+                type="button"
+                disabled={actionLoading}
+                onClick={async () => {
+                  if (actionLoading) return;
+                  setActionLoading(true);
+                  try {
+                    const success = await onResetDraws();
+                    if (success) {
+                      setShowResetDrawsModal(false);
+                    } else {
+                      window.alert('Reset was not confirmed. Check Supabase state before retrying.');
+                    }
+                  } catch {
+                    window.alert('Reset result is uncertain. Check Supabase before retrying.');
+                  } finally {
+                    setActionLoading(false);
+                  }
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-600 text-white text-xs font-bold disabled:opacity-50 flex items-center justify-center gap-1.5"
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Temporarily Locked</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{actionLoading ? 'Resetting...' : 'Confirm Reset'}</span>
               </button>
             </div>
           </div>

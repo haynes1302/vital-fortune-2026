@@ -119,73 +119,62 @@ export const TermsGate: React.FC<TermsGateProps> = ({
           </div>
         )}
 
-        {/* Scrollable Terms Content */}
+                {/* Scrollable Terms Content */}
         <div className="mt-4 flex-1 overflow-y-auto pr-2 sm:pr-3 text-xs sm:text-[13px] text-slate-300 leading-relaxed space-y-4 bg-slate-950/60 p-4 rounded-2xl border border-slate-800/80 scrollbar-thin scrollbar-thumb-slate-700">
-          <p className="italic text-slate-300 font-medium">
-            The 2026 Vital Dinner Lucky Draw (hereinafter referred to as “the Lucky Draw”) is organized by the HLT. (“the Organizer”). By participating in the Lucky Draw, the participant(s) shall be deemed to have read, understood and agreed to bound by these terms and conditions.
-          </p>
-
+          <div className="text-center space-y-1">
+            <p className="font-bold text-amber-300">TERMS AND CONDITIONS</p>
+            <p className="font-medium">(2026 VITAL Company Appreciation Dinner Lucky Draw)</p>
+          </div>
+          <p className="italic text-slate-300 font-medium">The 2026 VITAL Company Appreciation Dinner Lucky Draw (hereinafter referred to as “the Lucky Draw”) is organized by the company (“the Organizer”). By participating in the Lucky Draw, the participant(s) shall be deemed to have read, understood and agreed to bound by these terms and conditions.</p>
           <div>
-            <h3 className="font-bold text-amber-300 uppercase tracking-wider text-xs mb-1.5 flex items-center gap-1.5">
-              <span>1. Eligibility</span>
-            </h3>
+            <h3 className="font-bold text-amber-300 text-xs mb-1.5">1. Eligibility</h3>
             <div className="space-y-1.5 pl-2 text-slate-300">
               <p><strong>1.1.</strong> The Lucky Draw is open to individuals who fulfil the following requirements:</p>
-              <p className="pl-3"><strong>a.</strong> He/she is a confirmed employee of HLT.</p>
-              <p className="pl-3"><strong>b.</strong> He/she is invited to 2026 Vital Annual Dinner as a participant, not guest.</p>
-              <p><strong>1.2.</strong> Guest are defined as the specially invited guests by Management and employees’ immediate family members who are <strong>NOT eligible</strong> to participate in Lucky Draw.</p>
+              <p className="pl-3"><strong>a.</strong> He/she is a confirmed employee of the Company.</p>
+              <p><strong>1.2.</strong> Guests are defined as the specially invited guests by Top Management and employees’ immediate family members who are NOT eligible to participate in Lucky Draw.</p>
             </div>
           </div>
-
           <div>
-            <h3 className="font-bold text-amber-300 uppercase tracking-wider text-xs mb-1.5 flex items-center gap-1.5">
-              <span>2. Prizes*</span>
-            </h3>
+            <h3 className="font-bold text-amber-300 text-xs mb-1.5">2. Prizes*</h3>
             <div className="space-y-1.5 pl-2 text-slate-300">
-              <p><strong>2.1.</strong> Eligible participants will draw lucky draw item at the registration on 9 January 2026, 6:30pm – 7.30pm with the lucky draw method set up by Event Planner.</p>
-              <p><strong>2.2.</strong> A total of fifty four (54) prizes (each, a ”Prize”) will be given out to eligible participants and each participant will be able to win only one (1) Prize.</p>
-              <p><strong>2.3.</strong> Color and technical specifications of prizes may vary at Organizer’s discretion. The Organizer shall not be required to entertain any requests pertaining to the color, model, or technical specifications of the prizes.</p>
-              <p><strong>2.4.</strong> Prizes are non-transferable, non-replaceable and non-exchangeable for cash, credit, or any other items, partially or wholly.</p>
+              <p><strong>2.1.</strong> Eligible participants will be included in the lucky draw, which will be conducted in two stages. Prizes other than the Top 3 will be drawn online prior to the Appreciation Dinner, while the Top 3 prizes will be drawn during the Appreciation Dinner on 18 December 2026, using the lucky draw method determined by the Organizer.</p>
+              <p><strong>2.2.</strong> A total of twenty (20) prizes (each, a “Prize”) will be given out to eligible participants and each participant will be able to win only one (1) Prize.</p>
+              <p><strong>2.3.</strong> Color and technical specifications of prizes may vary at the Organizer’s discretion. The Organizer shall not be required to entertain any requests pertaining to the color, model, or technical specifications of the prizes.</p>
+              <p><strong>2.4.</strong> Prizes are non-transferable, non-replaceable, and non-exchangeable for cash, credit, or any other items, partially or wholly.</p>
               <p><strong>2.5.</strong> Organizer may, at its sole discretion, exchange or substitute the Prize for another prize of equivalent or similar value at any time without prior notice. Organizer makes no representation or warranty whatsoever in respect of the Prizes, whether as to the quality, merchantability or fitness for purpose or performance or otherwise whatsoever. Organizer is not an agent of the supplier of the products comprising the Prizes or vice versa. Any dispute arising out of or in connection with the quality, merchantability or fitness of the Prize should be resolved directly with the supplier. Any product warranty and/or use of the Prize are subject to the separate terms and conditions of the supplier.</p>
-              <p className="pl-3 text-slate-400"><strong>2.5.1.</strong> To avoid stock shortage, some prizes were purchased one month ago. Any warranty for said prizes is subject to availability.</p>
-              <p><strong>2.6.</strong> Prizes may be subject to additional terms and conditions, and participants agree to comply with all terms and conditions applicable to the prizes.</p>
+              <p><strong>2.6.</strong> To avoid stock shortages, some prizes were purchased one month ago. Any warranty for said prizes is subject to availability.</p>
+              <p><strong>2.7.</strong> Prizes may be subject to additional terms and conditions, and participants agree to comply with all terms and conditions applicable to the prizes.</p>
             </div>
           </div>
-
           <div>
-            <h3 className="font-bold text-amber-300 uppercase tracking-wider text-xs mb-1.5 flex items-center gap-1.5">
-              <span>3. Prize Redemption</span>
-            </h3>
+            <h3 className="font-bold text-amber-300 text-xs mb-1.5">3. Prize Redemption</h3>
             <div className="space-y-1.5 pl-2 text-slate-300">
-              <p><strong>3.1.</strong> Eligible participants of Annual Dinner are required to redeem the Prize in person according to the instructions provided to him/her by the Organizer within the day and time of Annual Dinner (“the Redemption Period”).</p>
-              <p><strong>3.2.</strong> Employees who are absent from Annual Dinner are required to redeem the Prize in person according to the instructions provided to him/her by the Organizer within thirty (30) days from the date of announcement (“the Redemption Period”) and may be required to bear the costs of delivery, if any.</p>
-              <p className="pl-3 text-slate-400"><strong>3.2.1.</strong> Absent employees who wish to have their colleagues to collect the Prize on behalf are allowed to do so upon the presentation of a written consent from the said employee. The representative shall also sign an acknowledgement of receipt with the Organizer.</p>
+              <p><strong>3.1.</strong> Eligible participants of Appreciation Dinner are required to redeem the Prize in person according to the instructions provided to him/her by the Organizer within the day and time of Appreciation Dinner (“the Redemption Period”).</p>
+              <p><strong>3.2.</strong> Employees who are absent from Appreciation Dinner are required to redeem the Prize in person according to the instructions provided to him/her by the Organizer within thirty (30) days from the date of announcement (“the Redemption Period”) and may be required to bear the costs of delivery, if any.</p>
+              <p className="pl-3"><strong>3.2.1.</strong> Absent employees who wish to have their colleagues collect the Prize on behalf are allowed to do so upon the presentation of a written consent from the said employee. The representative shall also sign an acknowledgement of receipt with the Organizer.</p>
               <p><strong>3.3.</strong> Winners who fail, refuse and/or neglect to redeem the prizes within the Redemption Period shall have their prizes forfeited. The Organizer reserves the right to deal with all forfeited prizes in any manner deemed fit.</p>
             </div>
           </div>
-
           <div>
-            <h3 className="font-bold text-amber-300 uppercase tracking-wider text-xs mb-1.5 flex items-center gap-1.5">
-              <span>4. Personal Data*</span>
-            </h3>
+            <h3 className="font-bold text-amber-300 text-xs mb-1.5">4. Personal Data*</h3>
             <div className="space-y-1.5 pl-2 text-slate-300">
-              <p><strong>4.1.</strong> The Winners consent to Organizer disclosing and/or publishing their names, particulars and pictures/photographs in any manner which Organizer may deem fit for publicity purposes. The Winners shall cooperate with and participate in such publicity activity organized by Organizer without any compensation whatsoever and in such manner as Organizer deems fit. In addition, by participating in this Lucky Draw, each participant consents to Organizer disclosing his/her name, NRIC/passport number or any of his/her personal information to any third-party where necessary. The Organizer may reasonably consider appropriate or necessary in connection with administering the Lucky Draw, verification of participant eligibility, and processing prize distribution.</p>
-              <p><strong>4.2.</strong> All personal data collected will be processed strictly in accordance with applicable personal data protection laws and company event guidelines.</p>
+              <p><strong>4.1.</strong> The Winners consent to Organizer disclosing and/or publishing their names, particulars and pictures/photographs in any manner which Organizer may deem fit for publicity purposes. The Winners shall cooperate with and participate in such publicity activity organized by the Organizer without any compensation whatsoever and in such manner as Organizer deems fit. In addition, by participating in this Lucky Draw, each participant consents to Organizer disclosing his/her name, NRIC/passport number or any of his/her personal information to any third-party where necessary. The Organizer may reasonably consider appropriate or necessary in connection with administering the Lucky Draw, including any person or entity involved in organizing, promoting, or conducting the Lucky Draw for purposes of the Lucky Draw.</p>
+              <p><strong>4.2.</strong> The failure by any Winner to comply with this clause shall result in his/her disqualification as a winner, and the Prize would be forfeited.</p>
             </div>
           </div>
-
           <div>
-            <h3 className="font-bold text-amber-300 uppercase tracking-wider text-xs mb-1.5 flex items-center gap-1.5">
-              <span>5. General Conditions</span>
-            </h3>
+            <h3 className="font-bold text-amber-300 text-xs mb-1.5">5. General</h3>
             <div className="space-y-1.5 pl-2 text-slate-300">
-              <p><strong>5.1.</strong> The Organizer reserves the right to amend, alter, or terminate these terms and conditions, or to cancel, terminate, modify or suspend the Lucky Draw at any time without prior notice.</p>
-              <p><strong>5.2.</strong> In the event of any dispute arising out of or in connection with the Lucky Draw, the decision of the Organizer shall be final, binding and conclusive on all participants. No correspondence or appeal will be entertained.</p>
-              <p><strong>5.3.</strong> By participating in the Lucky Draw, each participant agrees to release and hold harmless the Organizer, its directors, officers, employees, and agents from and against any claims, losses, damages, or liabilities arising out of or in connection with participation in the Lucky Draw or the acceptance, use, or misuse of any prize.</p>
+              <p><strong>5.1.</strong> None of the parties involved in the Lucky Draw (including without limitation, the company and its affiliates, and their respective associates, shareholders, directors, officers, and employees) shall have any liability or obligation for any damages, losses, claims, liabilities, deaths, medical conditions, costs or expenses incurred or suffered by the Eligible Participants or any other persons as a result of their participation in or winning of the Lucky Draw.</p>
+              <p><strong>5.2.</strong> The organizer has the sole and absolute discretion in, according to the relevant clauses of these terms and conditions, determining a person’s eligibility to enter the Lucky Draw and/or receive any Prize.</p>
+              <p><strong>5.3.</strong> No person other than the Eligible Participants and the Organizer will have any right to enforce or enjoy the benefit of any of the provisions of these terms and conditions.</p>
+              <p><strong>5.4.</strong> All interpretations of these terms and conditions shall be at the sole and absolute discretion of the Organizer. In the event of any dispute arising from or in connection with the Lucky Draw, the decision of the Organizer shall be final and conclusive.</p>
+              <p><strong>5.5.</strong> If there is any discrepancy between the information contained in the promotional materials and these terms and conditions, these terms and conditions shall prevail.</p>
+              <p><strong>5.6.</strong> Organizer reserved the right to revise any of the terms under these terms and conditions (including but not limited to varying the Event Period, Lucky Draw Dates, Prize and/or Redemption Period), or withdraw or alter any part of this Event and/or Lucky Draw at any time without prior notice and/or assuming any liability to any customer, and Organizer shall not be liable to pay any compensation or enter into any correspondence in connection with the same.</p>
             </div>
           </div>
+          <p className="text-slate-400 italic">*T&amp;C Applies.</p>
         </div>
-
         {/* Checkbox acknowledgement section */}
         <div className="mt-4 pt-3.5 border-t border-slate-800 shrink-0">
           <label className="flex items-start gap-3 cursor-pointer group select-none">
@@ -209,7 +198,7 @@ export const TermsGate: React.FC<TermsGateProps> = ({
               </div>
             </div>
             <div className="text-xs sm:text-sm text-slate-200 leading-snug">
-              I have read, understood and agreed to be bound by the <strong className="text-amber-300">Terms and Conditions</strong> of the 2026 Vital Dinner Lucky Draw.
+              I have read, understood and agreed to be bound by the <strong className="text-amber-300">Terms and Conditions</strong> of the 2026 VITAL Company Appreciation Dinner Lucky Draw.
             </div>
           </label>
 

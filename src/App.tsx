@@ -85,10 +85,10 @@ export default function App() {
     }
   }, [role, currentTab]);
 
-  const fetchState = useCallback(async () => {
+  const fetchState = useCallback(async (): Promise<boolean> => {
     if (!user || !isAuthorized || !role) {
       setIsLoading(false);
-      return;
+      return false;
     }
     try {
       const response = await adminFetch('/api/state', { cache: 'no-store' });
@@ -96,10 +96,12 @@ export default function App() {
       const json = await response.json();
       if (!json.success || !json.data) throw new Error('State was not confirmed');
       setState(json.data);
+      return true;
     } catch (err) {
       // Never fall back to old client cache or invent inventory upon a failed read.
       setState({ ...DEFAULT_STATE, isEnded: true, canAttemptDraw: false });
       console.error('Secure state read failed', err);
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -262,10 +264,16 @@ export default function App() {
         headers: {
           'Content-Type': 'application/json',
         },
+        body: JSON.stringify({ confirmation: 'RESET ALL DRAWS' }),
       });
       const data = await res.json();
-      if (data.success && data.data) {
-        setState(data.data);
+      if (res.ok && data.success === true && data.committed === true) {
+        const refreshed = await fetchState();
+        if (!refreshed) {
+          window.alert(
+            'Reset successfully committed to Supabase, but Dashboard refresh failed. Reload the page to verify. Do not repeat Reset.'
+          );
+        }
         return true;
       }
       return false;
