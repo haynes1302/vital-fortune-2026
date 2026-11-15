@@ -569,7 +569,7 @@ async function startServer() {
       'POST /auth/users/update-role', 'POST /auth/users/update-category',
       'POST /auth/users/remove', 'POST /auth/users/set-status',
       'GET /admin/top-prizes', 'POST /admin/set-top-count', 'POST /admin/set-top-prizes',
-      'POST /admin/edit-prize-item',
+      'POST /admin/edit-prize-item', 'POST /admin/remove-prize-item',
       'GET /admin/activation-recovery-status', 'GET /admin/activation-recovery-preflight', 'POST /admin/activation-recovery-review', 'POST /admin/set-setup-code',
       'POST /admin/record-stage-winner', 'POST /admin/reset-draws',
     ]);
