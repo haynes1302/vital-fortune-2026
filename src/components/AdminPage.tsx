@@ -1196,7 +1196,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
           <div className="flex items-center gap-2.5">
             <button
-                disabled={stagingSafeMode}
+              type="button"
+              disabled={actionLoading}
               onClick={() => {
                 setManualError(null);
                 setShowManualAddModal(true);
