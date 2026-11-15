@@ -395,7 +395,7 @@ async function startServer() {
 
       if (
         !employee ||
-        employee.role !== 'employee' ||
+        !['employee', 'admin'].includes(employee.role) ||
         employee.status !== 'active' ||
         employee.password_setup_completed !== false ||
         !employee.auth_user_id
@@ -598,117 +598,17 @@ async function startServer() {
       const admin = assigned.role === 'admin';
       const employee = assigned.role === 'employee';
 
-      // Complete first-time password setup in Staging only.
-      // Never accept a standalone request to flip the setup flag.
+      // First-time activation must use the Setup Code verified activation flow.
       if (req.method === 'POST' &&
           endpoint === '/auth/complete-password-setup') {
-        if (!employee) return res.status(403).json({
+        return res.status(410).json({
           success: false,
-          error: 'FORBIDDEN'
-        });
-
-        if (assigned.password_setup_completed === true) {
-          return res.status(409).json({
-            success: false,
-            error: 'PASSWORD_ALREADY_CONFIGURED'
-          });
-        }
-
-        const password = req.body?.password;
-        if (
-          typeof password !== 'string' ||
-          password.length < 12 ||
-          password.length > 128
-        ) {
-          return res.status(400).json({
-            success: false,
-            error: 'INVALID_PASSWORD',
-            message: 'Password must contain 12 to 128 characters.'
-          });
-        }
-
-        const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-        if (!serviceKey) {
-          return res.status(503).json({
-            success: false,
-            error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED'
-          });
-        }
-
-        const adminClient = createClient(SUPABASE_URL, serviceKey, {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false
-          }
-        });
-
-        // Verify the authenticated Auth user has confirmed their email.
-        const { data: authRecord, error: lookupError } =
-          await adminClient.auth.admin.getUserById(authUser.id);
-
-        if (lookupError || !authRecord?.user ||
-            authRecord.user.id !== authUser.id) {
-          return res.status(502).json({
-            success: false,
-            error: 'AUTH_VERIFICATION_UNAVAILABLE'
-          });
-        }
-
-        if (!authRecord.user.email_confirmed_at) {
-          return res.status(403).json({
-            success: false,
-            error: 'EMAIL_VERIFICATION_REQUIRED'
-          });
-        }
-
-        // Update the Auth password first.
-        const { error: passwordError } =
-          await adminClient.auth.admin.updateUserById(authUser.id, {
-            password
-          });
-
-        if (passwordError) {
-          return res.status(400).json({
-            success: false,
-            error: 'PASSWORD_UPDATE_FAILED',
-            message: passwordError.message
-          });
-        }
-
-        // Only mark setup complete after password update succeeds.
-        const { data: completed, error: updateError } =
-          await adminClient.from('authorized_users')
-            .update({
-              password_setup_completed: true,
-              updated_at: new Date().toISOString()
-            })
-            .eq('auth_user_id', authUser.id)
-            .eq('email', authUser.email.trim().toLowerCase())
-            .eq('role', 'employee')
-            .eq('status', 'active')
-            .eq('password_setup_completed', false)
-            .select('email,password_setup_completed')
-            .maybeSingle();
-
-        if (updateError || !completed ||
-            completed.password_setup_completed !== true) {
-          return res.status(502).json({
-            success: false,
-            error: 'PASSWORD_UPDATED_SETUP_UNCONFIRMED',
-            outcomeUnknown: true,
-            message: 'Password updated, but setup status needs verification.'
-          });
-        }
-
-        return res.json({
-          success: true,
-          completed: true
+          error: 'USE_SETUP_CODE_ACTIVATION'
         });
       }
-
       // Staging: block employee API access until first password
       // setup is confirmed by the server.
-      if (employee && assigned.password_setup_completed !== true) {
+      if ((employee || admin) && assigned.password_setup_completed !== true) {
         return res.status(403).json({
           success: false,
           error: 'PASSWORD_SETUP_REQUIRED',
@@ -1458,7 +1358,7 @@ async function startServer() {
 
         if (
           !target ||
-          target.role !== 'employee' ||
+          !['employee', 'admin'].includes(target.role) ||
           target.status !== 'active' ||
           target.password_setup_completed !== false ||
           !target.auth_user_id

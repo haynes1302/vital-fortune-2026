@@ -783,7 +783,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                           </button>
 
                           {stagingSafeMode &&
-                            u.role === 'employee' &&
+                            (u.role === 'employee' || u.role === 'admin') &&
                             u.status === 'active' &&
                             u.passwordSetupCompleted === false && (
                               <button

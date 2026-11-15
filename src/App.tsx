@@ -41,7 +41,7 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    if (!STAGING_MODE || !user?.uid || role !== 'employee' ||
+    if (!STAGING_MODE || !user?.uid || !['employee', 'admin'].includes(role || '') ||
         isAuthorized !== true) return;
 
     const uid = user.uid;
@@ -423,7 +423,7 @@ export default function App() {
   }
 
   // Staging: do not render T&C or Lucky Draw before password setup.
-  if (STAGING_MODE && user && role === 'employee' &&
+  if (STAGING_MODE && user && (role === 'employee' || role === 'admin') &&
       isAuthorized === true) {
     const gateStatus = passwordGate?.uid === user.uid
       ? passwordGate.status
