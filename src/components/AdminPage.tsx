@@ -220,7 +220,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleManualAddPrize = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (stagingSafeMode) return;
     setManualError(null);
 
     const trimmedItem = manualItem.trim();
@@ -1319,9 +1318,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             {item.awardedQuantity === 0 && (
                               <div className="relative group">
                                 <button
-                                  disabled
-                                  className="p-1.5 text-slate-600 rounded-lg cursor-not-allowed opacity-40 hover:bg-transparent"
-                                  title="Migration Safety Lock: Deleting prize items is temporarily locked during Supabase database migration."
+                                  type="button"
+                                  disabled={actionLoading}
+                                  onClick={async () => {
+                                    if (!window.confirm(`Delete "${item.item}" (${item.baseCode}) and all its prize units? This cannot be undone.`)) return;
+                                    setActionLoading(true);
+                                    try {
+                                      const success = await onRemoveItem(item.baseCode);
+                                      if (!success) {
+                                        window.alert('Delete failed or could not be confirmed. Check Supabase inventory before retrying.');
+                                      }
+                                    } finally {
+                                      setActionLoading(false);
+                                    }
+                                  }}
+                                  className="p-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 rounded-lg disabled:opacity-40"
+                                  title="Delete this unawarded prize item"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>

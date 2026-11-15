@@ -973,6 +973,139 @@ async function startServer() {
       }
 
 
+      // Staging-only Delete Prize Item via Supabase.
+      // Production legacy route remains locked.
+      if (req.method === 'POST' && endpoint === '/admin/remove-prize-item') {
+        if (!admin) return deny();
+
+        const rawCode = req.body?.baseCode;
+
+        if (typeof rawCode !== 'string') {
+          return res.status(400).json({
+            success: false,
+            deleteCommitted: false,
+            error: 'INVALID_BASE_CODE'
+          });
+        }
+
+        const baseCode = rawCode.trim().toUpperCase();
+
+        if (
+          !baseCode ||
+          baseCode.length > 60 ||
+          !/^[A-Z0-9][A-Z0-9-]*$/.test(baseCode) ||
+          baseCode === 'TOP' ||
+          baseCode.startsWith('TOP-')
+        ) {
+          return res.status(400).json({
+            success: false,
+            deleteCommitted: false,
+            error: 'INVALID_OR_PROTECTED_BASE_CODE'
+          });
+        }
+
+        let result: any;
+
+        try {
+          const rpc = await client.rpc('delete_prize_item_v1', {
+            p_base_code: baseCode
+          });
+
+          if (rpc.error) {
+            return res.status(400).json({
+              success: false,
+              deleteCommitted: false,
+              error: 'DELETE_REJECTED',
+              message: rpc.error.message
+            });
+          }
+
+          result = rpc.data;
+
+          if (!result || result.success !== true) {
+            return res.status(502).json({
+              success: false,
+              outcomeUnknown: true,
+              error: 'DELETE_NOT_CONFIRMED',
+              message: 'Check Supabase inventory before retrying.'
+            });
+          }
+        } catch (err) {
+          console.error('Staging Delete Prize RPC outcome uncertain:', err);
+
+          return res.status(502).json({
+            success: false,
+            outcomeUnknown: true,
+            error: 'DELETE_OUTCOME_UNKNOWN',
+            message: 'Check Supabase inventory before retrying.'
+          });
+        }
+
+        try {
+          const { data: refreshed, error: refreshError } =
+            await client.rpc('get_admin_draw_state_v1');
+
+          if (refreshError || !refreshed?.success || !refreshed.data) {
+            throw new Error('Admin state refresh unconfirmed');
+          }
+
+          const d = refreshed.data;
+
+          const units: PrizeUnit[] = (d.prizeUnits || []).map((u: any) => ({
+            id: String(u.id),
+            item: String(u.item_name || ''),
+            code: String(u.code),
+            baseCode: String(u.base_code),
+            unitIndex: Number(u.unit_index || 1),
+            totalUnits: Number(u.total_units || 1),
+            category: u.category
+          }));
+
+          const records: DrawRecord[] =
+            (d.drawRecords || []).map(convertDbRecord);
+
+          const topPrizes: TopPrizeConfig[] =
+            (d.topPrizes || []).map((t: any) => ({
+              rank: Number(t.rank),
+              code: String(t.code || ''),
+              realItemName: t.real_item_name || t.realItemName,
+              stageAwardedToCode:
+                t.stage_awarded_to_code || t.stageAwardedToCode,
+              stageAwardedToName:
+                t.stage_awarded_to_name || t.stageAwardedToName,
+              stageAwardedTime:
+                t.stage_awarded_time || t.stageAwardedTime
+            }));
+
+          return res.json({
+            success: true,
+            deleteCommitted: true,
+            data: {
+              eventName: d.eventSettings?.event_name || 'Lucky Draw 2026',
+              prizes: units,
+              availableUnitIds: (d.prizeUnits || [])
+                .filter((u: any) => u.is_available)
+                .map((u: any) => String(u.id)),
+              drawRecords: records,
+              isEnded: Boolean(d.eventSettings?.is_ended),
+              lastUpdated:
+                d.eventSettings?.updated_at || new Date().toISOString(),
+              topPrizes
+            },
+            result
+          });
+        } catch (err) {
+          console.error('Staging Delete Prize refresh failed:', err);
+
+          return res.json({
+            success: true,
+            deleteCommitted: true,
+            stateRefreshRequired: true,
+            warning:
+              'Prize deleted from Supabase, but refresh failed. Reload the page; do not retry deletion.'
+          });
+        }
+      }
       // Staging-only TOP Prize Management.
       // Never fall through to legacy in-memory routes.
       if (
