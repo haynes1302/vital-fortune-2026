@@ -8,8 +8,8 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
-import { PrizeUnit, DrawRecord, LuckyDrawState, PrizeCategory, PrizeEligibilitySettings, QuotaUsage, TopPrizeConfig } from './src/types/draw';
-import { EmployeeCategory } from './src/types/auth';
+import { PrizeUnit, DrawRecord, LuckyDrawState, PrizeCategory, PrizeEligibilitySettings, QuotaUsage, TopPrizeConfig } from './src/types/draw.js';
+import { EmployeeCategory } from './src/types/auth.js';
 
 dotenv.config();
 if (process.env.NODE_ENV !== 'production') {

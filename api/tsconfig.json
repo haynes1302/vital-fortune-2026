@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": [
+    "./**/*.ts",
+    "../server.ts",
+    "../src/utils/prizeImportWorkflow.ts"
+  ]
+}
