@@ -17,8 +17,6 @@ import {
   Gift, 
   Edit3,
   RefreshCw,
-  Sliders,
-  Settings,
   CheckCircle2,
   AlertCircle,
   Plane,
@@ -33,7 +31,7 @@ import {
   Wand2,
   Lock
 } from 'lucide-react';
-import { LuckyDrawState, PrizeUnit, PrizeItemSummary, DrawRecord, PrizeCategory, QuotaUsage, TopPrizeConfig } from '../types/draw';
+import { LuckyDrawState, PrizeUnit, PrizeItemSummary, DrawRecord, PrizeCategory, TopPrizeConfig } from '../types/draw';
 import { 
   parseExcelFile, 
   downloadSampleExcelTemplate, 
@@ -279,63 +277,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     } else {
       const errMsg = typeof res === 'object' && res.error ? res.error : 'Failed to add prize item. Please try again.';
       setManualError(errMsg);
-    }
-  };
-
-  // Prize Eligibility Quotas state (Travel Friendly)
-  const [travelFriendlyQuota, setTravelFriendlyQuota] = useState<number>(
-    state.eligibilitySettings?.regularTravelFriendlyMax ?? 2
-  );
-  const [quotaSaveSuccess, setQuotaSaveSuccess] = useState<string | null>(null);
-  const [quotaSaveLoading, setQuotaSaveLoading] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (state.eligibilitySettings) {
-      setTravelFriendlyQuota(state.eligibilitySettings.regularTravelFriendlyMax);
-    }
-  }, [state.eligibilitySettings]);
-
-  // Live quota usage calculation across all Regular Employee draws combined
-  const quotaUsage: QuotaUsage = useMemo(() => {
-    if (state.quotaUsage) return state.quotaUsage;
-    const smallPrizeUsed = 0;
-    const travelFriendlyUsed = state.drawRecords.filter(
-      r => (r.employeeCategory === 'regular' || !r.employeeCategory) && r.prizeCategory === 'travel_friendly'
-    ).length;
-    return {
-      smallPrizeUsed,
-      smallPrizeMax: 0,
-      travelFriendlyUsed,
-      travelFriendlyMax: state.eligibilitySettings?.regularTravelFriendlyMax ?? travelFriendlyQuota,
-    };
-  }, [state.quotaUsage, state.drawRecords, state.eligibilitySettings, travelFriendlyQuota]);
-
-  // Save Quotas
-  const handleSaveQuotas = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (stagingSafeMode) return;
-    setQuotaSaveLoading(true);
-    setQuotaSaveSuccess(null);
-    try {
-      const res = await adminFetch('/api/admin/eligibility-settings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          regularSmallPrizeMax: 0,
-          regularTravelFriendlyMax: Number(travelFriendlyQuota),
-        }),
-      });
-      if (res.ok) {
-        setQuotaSaveSuccess('Prize eligibility quotas updated successfully!');
-        if (onRefreshState) onRefreshState();
-        setTimeout(() => setQuotaSaveSuccess(null), 3500);
-      }
-    } catch (err) {
-      console.error('Failed to save quotas:', err);
-    } finally {
-      setQuotaSaveLoading(false);
     }
   };
 
@@ -905,122 +846,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       </div>
 
       {/* ======================================================== */}
-      {/* SECTION: PRIZE ELIGIBILITY SETTINGS & QUOTAS             */}
-      {/* ======================================================== */}
-      <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-6 pb-4 border-b border-slate-800">
-          <div>
-            <h3 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-              <Sliders className="w-5 h-5 text-amber-400" />
-              <span>Prize Eligibility Settings</span>
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-              Configure maximum special prize quotas for Regular Participants. When the quota is reached, Travel Friendly prizes are reserved exclusively for Overseas Participants.
-            </p>
-          </div>
-        </div>
-
-        {/* Live Quota Usage Cards */}
-        <div className="mb-6">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-2">
-            <Tag className="w-4 h-4 text-amber-400" />
-            <span>Regular Participant Special Prize Allocation (Live Usage)</span>
-          </h4>
-
-          <div className="max-w-xl">
-            {/* Travel Friendly Quota Card */}
-            <div className="p-5 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5">
-                  <Plane className="w-4 h-4" />
-                  <span>Travel Friendly</span>
-                </span>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider ${
-                    quotaUsage.travelFriendlyUsed >= quotaUsage.travelFriendlyMax
-                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                      : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                  }`}
-                >
-                  {quotaUsage.travelFriendlyUsed >= quotaUsage.travelFriendlyMax
-                    ? 'Quota Reached'
-                    : `${quotaUsage.travelFriendlyMax - quotaUsage.travelFriendlyUsed} remaining`}
-                </span>
-              </div>
-
-              <div className="my-3">
-                <div className="text-2xl sm:text-3xl font-extrabold text-white font-mono">
-                  {quotaUsage.travelFriendlyUsed} / {quotaUsage.travelFriendlyMax}{' '}
-                  <span className="text-xs font-sans text-slate-400 font-normal">used</span>
-                </div>
-                <div className="w-full h-2 bg-slate-900 rounded-full overflow-hidden mt-2 border border-slate-800">
-                  <div
-                    className={`h-full transition-all duration-500 ${
-                      quotaUsage.travelFriendlyUsed >= quotaUsage.travelFriendlyMax ? 'bg-rose-500' : 'bg-purple-400'
-                    }`}
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        quotaUsage.travelFriendlyMax > 0
-                          ? (quotaUsage.travelFriendlyUsed / quotaUsage.travelFriendlyMax) * 100
-                          : 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <p className="text-[11px] text-slate-400">
-                Combined limit for Regular Participants. Overseas Participants are NOT affected by this quota and can continue drawing remaining travel-friendly prizes.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Quota Settings Form */}
-        <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-2">
-            <Settings className="w-4 h-4 text-amber-400" />
-            <span>Configure Regular Participant Travel Friendly Quota</span>
-          </h4>
-
-          {quotaSaveSuccess && (
-            <div className="mb-4 p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2 animate-in fade-in">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>{quotaSaveSuccess}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSaveQuotas} className="flex flex-col sm:flex-row items-center gap-4">
-            <div className="w-full sm:flex-1">
-              <label className="block text-xs font-semibold text-slate-400 mb-1">
-                Travel Friendly Maximum Wins for Regular Participants
-              </label>
-              <input
-                disabled={stagingSafeMode}
-                type="number"
-                min="0"
-                max="1000"
-                value={travelFriendlyQuota}
-                onChange={(e) => setTravelFriendlyQuota(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-mono text-sm focus:outline-none focus:border-amber-400"
-                required
-              />
-            </div>
-
-            <div className="w-full sm:w-auto pt-0 sm:pt-5">
-              <button
-                type="submit"
-                disabled={stagingSafeMode || quotaSaveLoading}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-bold text-xs uppercase tracking-wider transition-all disabled:opacity-50 shadow-md"
-              >
-                {quotaSaveLoading ? 'Saving...' : 'Save Quota Settings'}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-
       {/* SECTION: EXCEL UPLOAD */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
