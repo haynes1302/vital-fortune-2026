@@ -35,3 +35,5 @@ CHECK103C_R2_STATIC_AUDIT.js
 
 # Exclude historical SQL scripts from public assets
 public/assets/aistudio/*.sql
+.vercel
+.env*

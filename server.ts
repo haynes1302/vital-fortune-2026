@@ -1,4 +1,4 @@
-import { executePrizeImportWorkflow } from './src/utils/prizeImportWorkflow';
+import { executePrizeImportWorkflow } from './src/utils/prizeImportWorkflow.js';
 import express, { Request, Response, NextFunction } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { createServer as createViteServer } from 'vite';
@@ -3330,16 +3330,20 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-  const PORT = Number(process.env.PORT) || 3000;
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server listening on port ${PORT}`);
-  });
+    if (process.env.VERCEL !== '1') {
+    const PORT = Number(process.env.PORT) || 3000;
+
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server listening on port ${PORT}`);
+    });
+  }
+
+  return app;
 }
 
-startServer().catch(err => {
-  console.error('Failed to start server:', err);
-});
+const app = await startServer();
 
+export default app;
 
 
 
