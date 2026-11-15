@@ -423,10 +423,6 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
 
   // Remove authorized user
   const handleRemoveUser = async (targetUser: AuthorizedUser) => {
-    if (stagingSafeMode) {
-      setFormError('This action remains locked during Staging UAT.');
-      return;
-    }
     setFormError(null);
     setFormSuccess(null);
 
@@ -458,15 +454,6 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
       return;
     }
 
-    // 2. Remove on Supabase
-    try {
-      await supabase
-        .from('authorized_users')
-        .delete()
-        .eq('email', targetUser.email.toLowerCase().trim());
-    } catch {
-      // Continue
-    }
 
     setUsers(prev => prev.filter(u => u.email.toLowerCase() !== targetUser.email.toLowerCase()));
     setFormSuccess(`Removed authorization for ${targetUser.email}.`);

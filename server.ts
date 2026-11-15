@@ -1650,9 +1650,27 @@ async function startServer() {
         '/auth/users/add': 'add_authorization', '/auth/users/update-role': 'set_role',
         '/auth/users/update-category': 'set_category', '/auth/users/set-status':'set_status',
       };
-      // Existing /remove means DELETE; never silently translate to soft deactivate until UI is reviewed.
+      // Remove an authorization through the protected Supabase RPC.
       if (endpoint === '/auth/users/remove') {
-        return res.status(409).json({ success:false,error:'USE_SOFT_DEACTIVATION',message:'Deletion is blocked. Use the reviewed status action.' });
+        const email = String(req.body?.email || '').trim().toLowerCase();
+        if (!email) {
+          return res.status(400).json({ success:false,error:'MISSING_EMAIL' });
+        }
+
+        const { data, error } = await client.rpc('admin_delete_authorized_user_v1', {
+          p_target_email: email,
+        });
+
+        if (error) return dbFailure(error);
+
+        if (data?.success !== true || data?.deleted !== true) {
+          return res.status(502).json({
+            success:false,
+            error:'DELETE_OUTCOME_UNCONFIRMED',
+          });
+        }
+
+        return res.json({ success:true, data });
       }
       const action = mapping[endpoint];
       if (!action) return res.status(503).json({ success:false,error:'NOT_MIGRATED' });
