@@ -207,6 +207,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   // Confirm modals & Manual Add Modal
   const [showResetDrawsModal, setShowResetDrawsModal] = useState(false);
+  const [resetConfirmationText, setResetConfirmationText] = useState('');
   const [showResetStageModal, setShowResetStageModal] = useState(false);
   const [showSeedDemoModal, setShowSeedDemoModal] = useState(false);
   const [showManualAddModal, setShowManualAddModal] = useState(false);
@@ -826,7 +827,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div className="relative group">
             <button
               type="button"
-              onClick={() => setShowResetDrawsModal(true)}
+              onClick={() => { setResetConfirmationText(''); setShowResetDrawsModal(true); }}
               disabled={actionLoading}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-950/40 border border-rose-700/50 text-rose-300 text-xs font-semibold hover:bg-rose-900/40 disabled:opacity-50 transition-all"
               title="Reset completed draws and restore prize availability"
@@ -1747,22 +1748,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
 
+            <div className="mb-4 text-left">
+              <label className="block text-xs text-slate-300 mb-2">
+                Type <strong className="text-rose-300 font-mono">RESET ALL DRAWS</strong> to confirm:
+              </label>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={resetConfirmationText}
+                onChange={(e) => setResetConfirmationText(e.target.value)}
+                placeholder="RESET ALL DRAWS"
+                disabled={actionLoading}
+                className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-600 text-white text-sm font-mono focus:outline-none focus:border-rose-400"
+              />
+            </div>
             <div className="flex gap-3">
               <button
-                onClick={() => setShowResetDrawsModal(false)}
+                onClick={() => { setResetConfirmationText(''); setShowResetDrawsModal(false); }}
                 className="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition-colors cursor-pointer"
               >
                 Close
               </button>
               <button
                 type="button"
-                disabled={actionLoading}
+                disabled={actionLoading || resetConfirmationText !== 'RESET ALL DRAWS'}
                 onClick={async () => {
-                  if (actionLoading) return;
+                  if (actionLoading || resetConfirmationText !== 'RESET ALL DRAWS') return;
                   setActionLoading(true);
                   try {
                     const success = await onResetDraws();
                     if (success) {
+                      setResetConfirmationText('');
                       setShowResetDrawsModal(false);
                     } else {
                       window.alert('Reset was not confirmed. Check Supabase state before retrying.');
