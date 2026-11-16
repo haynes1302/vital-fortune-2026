@@ -77,7 +77,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ eventName = 'Company Lucky
               ? 'Account activation is not available yet. Please contact Admin.'
               : result.error === 'ACTIVATION_REQUIRES_RECOVERY'
                 ? 'Activation requires Admin assistance. Do not retry.'
-                : 'Activation failed. Please check your details or contact Admin.'
+                : 'Unable to activate account. Please verify your email and Setup Code, or contact your event administrator.'
           );
           return;
         }
