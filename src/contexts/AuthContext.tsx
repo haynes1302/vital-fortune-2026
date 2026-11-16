@@ -106,10 +106,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           code: (error as any).code,
         });
 
-        // Retain and log real error details for transparent diagnosis
-        const rawCode = (error as any).code || error.name || 'error';
-        const status = error.status ? `(status ${error.status}, code: ${rawCode})` : `(${rawCode})`;
-        const message = `${error.message} ${status}`;
+        // Display user-friendly error messages without exposing internal details
+        const message = (error as any).code === 'invalid_credentials'
+          ? 'Invalid email or password. Please try again.'
+          : 'Unable to sign in. Please try again later.';
         
         setAuthError(message);
         return { success: false, error: message };
