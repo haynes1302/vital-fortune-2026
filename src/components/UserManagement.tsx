@@ -424,6 +424,15 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
     setFormError(null);
     setFormSuccess(null);
 
+    // Prevent the current administrator from deleting their own account.
+    if (
+      currentAuthUser?.email?.trim().toLowerCase() ===
+      targetUser.email.trim().toLowerCase()
+    ) {
+      setFormError('You cannot remove your own administrator account.');
+      return;
+    }
+
     // Protect the last admin
     if (targetUser.role === 'admin' && totalAdmins <= 1) {
       setFormError('Cannot remove the only remaining Administrator. There must always be at least one Admin account.');
@@ -800,10 +809,16 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                           {/* Remove User Button */}
                           <button
                             onClick={() => handleRemoveUser(u)}
-                            disabled={isOnlyAdmin}
-                            title={isOnlyAdmin ? 'Cannot remove the last administrator' : 'Revoke user authorization'}
+                            disabled={isOnlyAdmin || currentAuthUser?.email?.trim().toLowerCase() === u.email.trim().toLowerCase()}
+                            title={
+                              currentAuthUser?.email?.trim().toLowerCase() === u.email.trim().toLowerCase()
+                                ? 'You cannot remove your own account'
+                                : isOnlyAdmin
+                                  ? 'Cannot remove the last administrator'
+                                  : 'Revoke user authorization'
+                            }
                             className={`p-1.5 rounded-lg transition-colors ${
-                              isOnlyAdmin
+                              isOnlyAdmin || currentAuthUser?.email?.trim().toLowerCase() === u.email.trim().toLowerCase()
                                 ? 'opacity-40 cursor-not-allowed text-slate-600'
                                 : 'text-slate-400 hover:text-rose-400 hover:bg-slate-800'
                             }`}
