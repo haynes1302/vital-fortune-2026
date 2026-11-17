@@ -377,10 +377,6 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
 
   // Change employee category
   const handleChangeCategory = async (targetUser: AuthorizedUser, nextCategory: EmployeeCategory) => {
-    if (stagingSafeMode) {
-      setFormError('This action remains locked during Staging UAT.');
-      return;
-    }
     setFormError(null);
     setFormSuccess(null);
 
@@ -402,14 +398,16 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
       return;
     }
 
-    // 2. Update on Supabase
-    try {
-      await supabase
-        .from('authorized_users')
-        .update({ employee_category: nextCategory, updated_at: new Date().toISOString() })
-        .eq('email', targetUser.email.toLowerCase().trim());
-    } catch {
-      // Continue
+    // Legacy mode only. Staging uses the protected backend RPC.
+    if (!stagingSafeMode) {
+      try {
+        await supabase
+          .from('authorized_users')
+          .update({ employee_category: nextCategory, updated_at: new Date().toISOString() })
+          .eq('email', targetUser.email.toLowerCase().trim());
+      } catch {
+        // Continue
+      }
     }
 
     // Update state
@@ -754,6 +752,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                             }`}
                           >
                             <option value="regular">Regular Participant</option>
+                            <option value="new_joiner">New Joiner Participant</option>
                             <option value="overseas">Overseas Participant</option>
                           </select>
                         </div>
