@@ -25,7 +25,11 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
   stagingSafeMode = false,
 }) => {
   const { user: currentAuthUser } = useAuth();
-  const [users, setUsers] = useState<AuthorizedUser[]>([]);
+  const [users, setUsers] = useState<
+    (AuthorizedUser & {
+      setupCodeStatus?: 'not_created' | 'valid' | 'expired' | 'used';
+    })[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -60,6 +64,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
           role: d.role === 'admin' ? 'admin' : 'employee',
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
+          setupCodeStatus: d.setupCodeStatus,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -259,6 +264,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
           role: d.role === 'admin' ? 'admin' : 'employee',
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
+          setupCodeStatus: d.setupCodeStatus,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -475,6 +481,22 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
       return;
     }
 
+    const targetUser = users.find(
+      u => u.email.trim().toLowerCase() ===
+        setupCodeEmail.trim().toLowerCase()
+    );
+
+    if (
+      targetUser?.setupCodeStatus === 'valid' ||
+      targetUser?.setupCodeStatus === 'expired'
+    ) {
+      const confirmed = window.confirm(
+        'Reissuing this Setup Code will invalidate the previous code. Do you want to continue?'
+      );
+
+      if (!confirmed) return;
+    }
+
     setSetupCodeLoading(true);
     setFormError(null);
     setFormSuccess(null);
@@ -495,6 +517,12 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
       if (!res.ok || data.success !== true) {
         throw new Error(data.message || data.error || 'Failed to set Setup Code.');
       }
+
+      setUsers(prev => prev.map(u =>
+        u.email.trim().toLowerCase() === setupCodeEmail.trim().toLowerCase()
+          ? { ...u, setupCodeStatus: 'valid' as const }
+          : u
+      ));
 
       setFormSuccess(`Setup Code successfully configured for ${setupCodeEmail}.`);
       setSetupCode('');
@@ -803,7 +831,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                                 }}
                                 className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/10 text-amber-300 border border-amber-500/30 hover:bg-amber-500/20 transition-colors"
                               >
-                                Set Setup Code
+                                {u.setupCodeStatus === 'valid' ||
+                                 u.setupCodeStatus === 'expired'
+                                  ? 'Reissue Setup Code'
+                                  : 'Set Setup Code'}
                               </button>
                             )}
                           {/* Remove User Button */}

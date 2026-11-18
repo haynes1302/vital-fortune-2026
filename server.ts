@@ -1541,10 +1541,62 @@ async function startServer() {
           .select('email,role,status,employee_category,created_at,updated_at,password_setup_completed')
           .order('created_at', { ascending: false });
         if (error) return dbFailure(error);
-        return res.json({ success:true, data: (data || []).map((u: any) => ({
-          email:u.email, role:u.role, status:u.status, employeeCategory:u.employee_category,
-          addedAt:u.created_at,updatedAt:u.updated_at,passwordSetupCompleted:u.password_setup_completed,
-        })) });
+
+        const setupStatuses = new Map<string, string>();
+
+        if (admin) {
+          const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          if (!serviceKey) {
+            return res.status(503).json({
+              success: false,
+              error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED'
+            });
+          }
+
+          const adminClient = createClient(SUPABASE_URL, serviceKey, {
+            auth: { persistSession: false, autoRefreshToken: false }
+          });
+
+          const { data: codes, error: codesError } = await adminClient
+            .from('employee_setup_codes')
+            .select('email,used_at,expires_at');
+
+          if (codesError) return dbFailure(codesError);
+
+          const now = Date.now();
+
+          for (const code of codes || []) {
+            const email = String(code.email).trim().toLowerCase();
+            const status = code.used_at
+              ? 'used'
+              : !code.expires_at ||
+                new Date(code.expires_at).getTime() <= now
+                ? 'expired'
+                : 'valid';
+
+            setupStatuses.set(email, status);
+          }
+        }
+
+        return res.json({
+          success: true,
+          data: (data || []).map((u: any) => ({
+            email: u.email,
+            role: u.role,
+            status: u.status,
+            employeeCategory: u.employee_category,
+            addedAt: u.created_at,
+            updatedAt: u.updated_at,
+            passwordSetupCompleted: u.password_setup_completed,
+            ...(admin ? {
+              setupCodeStatus: u.password_setup_completed
+                ? 'used'
+                : setupStatuses.get(
+                    String(u.email).trim().toLowerCase()
+                  ) || 'not_created'
+            } : {})
+          }))
+        });
       }
       // Staging-only: create Auth account without sending email,
       // then authorize through the existing Admin-JWT RPC.
