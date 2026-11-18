@@ -988,7 +988,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
               <span className="text-xs text-slate-400">
                 {!appendMode
-                  ? '⚠️ Destructive replacement is disabled. Database prize imports must be append-only.'
+                  ? 'âš ï¸ Destructive replacement is disabled. Database prize imports must be append-only.'
                   : 'Appending will register new items into Supabase inventory and generate codes without affecting existing winners.'}
               </span>
 
@@ -1076,24 +1076,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           {item.baseCode}
                         </td>
 
-                        {/* Category Selector on the fly */}
+                        {/* Prize Category - display only; edit via Edit button */}
                         <td className="py-3.5 px-4">
-                          <select
-                            value={currentCategory}
-                            disabled={stagingSafeMode}
-                             onChange={(e) => handleChangePrizeCategory(item.baseCode, e.target.value as PrizeCategory)}
-                            className={`text-xs px-2.5 py-1 rounded-lg border font-semibold outline-none transition-colors cursor-pointer ${
+                          <span
+                            className={`inline-block text-xs px-2.5 py-1 rounded-lg border font-semibold ${
                               currentCategory === 'travel_friendly'
                                 ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
                                 : currentCategory === 'small_prize'
-                                ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
-                                : 'bg-blue-950/60 border-blue-500/40 text-blue-300'
+                                  ? 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                                  : 'bg-blue-950/60 border-blue-500/40 text-blue-300'
                             }`}
                           >
-                            <option value="regular">Regular</option>
-                            <option value="travel_friendly">Travel Friendly</option>
-                            <option value="small_prize">Small Prize</option>
-                          </select>
+                            {currentCategory === 'travel_friendly'
+                              ? 'Travel Friendly'
+                              : currentCategory === 'small_prize'
+                                ? 'Small Prize'
+                                : 'Regular'}
+                          </span>
                         </td>
 
                         <td className="py-3.5 px-4 text-center font-bold text-slate-200">
@@ -1244,7 +1243,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase tracking-wider mb-2">
               <Crown className="w-3.5 h-3.5 text-amber-400" />
-              <span>TOP PRIZE SECRET MANIFEST • ADMIN ONLY</span>
+              <span>TOP PRIZE SECRET MANIFEST â€¢ ADMIN ONLY</span>
             </div>
             <h3 className="text-lg sm:text-2xl font-bold text-white font-serif-gala tracking-wide flex items-center gap-2">
               <span>Top {topPrizes.length} Prize Items (Admin Secret View)</span>

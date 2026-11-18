@@ -683,9 +683,9 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
               onChange={(e) => setNewCategory(e.target.value as EmployeeCategory)}
               className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-400"
             >
-             <option value="regular">Regular Participant</option>
-             <option value="new_joiner">New Joiner Participant</option>
-             <option value="overseas">Overseas Participant</option>
+             <option value="regular">Regular</option>
+             <option value="new_joiner">New Joiner</option>
+             <option value="overseas">Overseas</option>
             </select>
           </div>
 
@@ -785,12 +785,14 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                             className={`text-xs px-2.5 py-1 rounded-lg border font-semibold outline-none transition-colors ${
                               category === 'overseas'
                                 ? 'bg-purple-950/60 border-purple-500/40 text-purple-300'
-                                : 'bg-blue-950/60 border-blue-500/40 text-blue-300'
+                                : category === 'new_joiner'
+                                  ? 'bg-blue-950/60 border-blue-500/40 text-blue-300'
+                                  : 'bg-amber-950/60 border-amber-500/40 text-amber-300'
                             }`}
                           >
-                            <option value="regular">Regular Participant</option>
-                            <option value="new_joiner">New Joiner Participant</option>
-                            <option value="overseas">Overseas Participant</option>
+                            <option value="regular">Regular</option>
+                            <option value="new_joiner">New Joiner</option>
+                            <option value="overseas">Overseas</option>
                           </select>
                         </div>
                       </td>
