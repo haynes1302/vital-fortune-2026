@@ -553,7 +553,7 @@ export default function App() {
         {currentTab === 'stage' && role === 'admin' && STAGING_MODE && (
           <div>
             <div className="text-amber-200 text-center p-3">Staging Stage Preview â€” awards and resets are disabled pending confirmed RPC integration.</div>
-            {state.topPrizes?.length ? <StageBoard state={state} onRefreshState={fetchState} readOnly stagingAwardMode /> :
+            {state.topPrizes?.length ? <StageBoard state={state} onRefreshState={fetchState} stagingAwardMode allowStageReset={false} /> :
               <div className="max-w-3xl mx-auto rounded-xl bg-slate-900 p-8 text-amber-300 text-center">Configure TOP Prizes in Staging before opening the Stage Wheel preview.</div>}
           </div>
         )}

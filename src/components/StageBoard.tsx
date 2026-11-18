@@ -34,6 +34,7 @@ interface StageBoardProps {
   onRefreshState?: () => void;
   readOnly?: boolean;
   stagingAwardMode?: boolean;
+  allowStageReset?: boolean;
 }
 
 // Vibrant gala theme colors for wheel segments
@@ -60,7 +61,7 @@ const DEFAULT_CODES = [
   'TOP-GUPZ',
 ];
 
-export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, readOnly = false, stagingAwardMode = false }) => {
+export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, readOnly = false, stagingAwardMode = false, allowStageReset = false }) => {
   // 1. Determine total number of Top prizes from state.topPrizes or fallback to 7
   const totalTopCount = useMemo(() => {
     if (state.topPrizes && state.topPrizes.length > 0) {
@@ -300,6 +301,14 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
   const spinFortuneWheel = () => {
     if (readOnly || isSpinning || currentRankToDraw === null) return;
 
+    if (stagingAwardMode) {
+      const targetPrize = state.topPrizes?.find(tp => tp.rank === currentRankToDraw);
+      if (!targetPrize?.realItemName?.trim()) {
+        alert(`TOP Prize #${currentRankToDraw} has no actual prize name configured. Please configure it before spinning.`);
+        return;
+      }
+    }
+
     // Available slice indices whose code is NOT yet awarded
     const availableIndices: number[] = [];
     topCodes.forEach((code, idx) => {
@@ -471,12 +480,12 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
 
   // Reset all stage wheel winners
   const handleOpenResetStage = () => {
-    if (readOnly) return;
+    if (readOnly || !allowStageReset) return;
     setShowResetConfirmModal(true);
   };
 
   const handleConfirmResetStage = async () => {
-    if (readOnly) return;
+    if (readOnly || !allowStageReset) return;
     setAwardedRanks({});
     setRevealedWinnerInfo(null);
     setLandedIndex(null);
@@ -528,6 +537,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
           {/* Reset Stage */}
           <button
             onClick={handleOpenResetStage}
+            disabled={readOnly || !allowStageReset}
             className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-rose-400 text-xs font-semibold transition-colors cursor-pointer"
             title="Reset Stage Draws"
           >
@@ -678,7 +688,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
           <div className="mt-6 sm:mt-8 w-full max-w-md sm:max-w-lg flex flex-col items-center">
             <button
               onClick={spinFortuneWheel}
-              disabled={readOnly || isSpinning || currentRankToDraw === null}
+              disabled={readOnly || isSpinning || currentRankToDraw === null || (stagingAwardMode && !topCodes.some(code => eligibleStageCodes.has(code.toUpperCase()) && !awardedCodeSet.has(code.toUpperCase())))}
               className={`w-full py-4 sm:py-5 px-8 rounded-2xl font-black text-sm sm:text-base md:text-lg uppercase tracking-widest transition-all shadow-2xl flex items-center justify-center gap-3 cursor-pointer ${
                 isSpinning
                   ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed scale-95'
