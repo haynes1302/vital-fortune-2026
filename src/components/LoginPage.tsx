@@ -46,13 +46,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ eventName = 'Company Lucky
       return;
     }
     if (STAGING_MODE && isSignUpMode) {
-      if (!/^[0-9]{4,8}$/.test(setupCode)) {
-        setFormError('Setup Code must contain 4 to 8 digits.');
+      if (!/^[0-9]{6}$/.test(setupCode)) {
+        setFormError('Setup Code must contain exactly 6 digits.');
         return;
       }
 
-      if (password.length < 12 || password.length > 128) {
-        setFormError('Password must contain 12 to 128 characters.');
+      if (password.length < 8 || password.length > 12) {
+        setFormError('Password must contain 8 to 12 characters.');
         return;
       }
 
@@ -207,16 +207,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({ eventName = 'Company Lucky
           {STAGING_MODE && isSignUpMode && (
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
-                Setup Code (4-8 digits)
+                Setup Code (6 digits) <span className="text-amber-400">*</span>
               </label>
               <input
                 type="password"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={setupCode}
-                onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                minLength={4}
-                maxLength={8}
+                onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                minLength={6}
+                maxLength={6}
                 required
                 disabled={authLoading || activationLoading}
                 placeholder="Enter your Setup Code"
@@ -228,7 +228,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ eventName = 'Company Lucky
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
-                Password <span className="text-amber-400">*</span>
+                Password (8-12 characters) <span className="text-amber-400">*</span>
               </label>
             </div>
             <div className="relative">

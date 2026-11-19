@@ -315,7 +315,7 @@ async function startServer() {
     submittedCode: string,
     storedHash: string
   ): Promise<boolean> {
-    if (!/^[0-9]{4,8}$/.test(submittedCode)) return false;
+    if (!/^[0-9]{6}$/.test(submittedCode)) return false;
 
     const parts = storedHash.split(':');
     if (
@@ -358,10 +358,10 @@ async function startServer() {
     if (
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       typeof setupCode !== 'string' ||
-      !/^[0-9]{4,8}$/.test(setupCode) ||
+      !/^[0-9]{6}$/.test(setupCode) ||
       typeof password !== 'string' ||
-      password.length < 12 ||
-      password.length > 128
+      password.length < 8 ||
+      password.length > 12
     ) {
       return res.status(400).json({
         success: false,
@@ -1455,7 +1455,7 @@ async function startServer() {
         if (
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
           typeof code !== 'string' ||
-          !/^[0-9]{4,8}$/.test(code) ||
+          !/^[0-9]{6}$/.test(code) ||
           !Number.isInteger(validDays) ||
           validDays < 1 ||
           validDays > 30

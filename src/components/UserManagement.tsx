@@ -477,8 +477,8 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const handleSetSetupCode = async () => {
     if (!setupCodeEmail || setupCodeLoading) return;
 
-    if (!/^[0-9]{4,8}$/.test(setupCode)) {
-      setFormError('Setup Code must contain 4 to 8 digits only.');
+    if (!/^[0-9]{6}$/.test(setupCode)) {
+      setFormError('Setup Code must contain exactly 6 digits.');
       return;
     }
 
@@ -552,15 +552,15 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
             void handleSetSetupCode();
           }}>
             <label className="block text-xs text-slate-300 mb-2">
-              Setup Code (4-8 digits)
+              Setup Code (6 digits) *
             </label>
 
             <input
               type="password"
               value={setupCode}
               onChange={(e) => setSetupCode(e.target.value)}
-              minLength={4}
-              maxLength={8}
+              minLength={6}
+              maxLength={6}
               required
               autoComplete="off"
               disabled={setupCodeLoading}
