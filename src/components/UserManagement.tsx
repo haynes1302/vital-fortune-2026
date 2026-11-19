@@ -21,8 +21,9 @@ import { AuthorizedUser, UserRole, EmployeeCategory } from '../types/auth';
 import { useAuth } from '../contexts/AuthContext';
 import { adminFetch } from '../utils/adminFetch';
 
-export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
+export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?: string[] }> = ({
   stagingSafeMode = false,
+  drawnEmails = [],
 }) => {
   const { user: currentAuthUser } = useAuth();
   const [users, setUsers] = useState<
@@ -331,10 +332,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
 
   // Change user role
   const handleChangeRole = async (targetUser: AuthorizedUser, nextRole: UserRole) => {
-    if (stagingSafeMode) {
-      setFormError('This action remains locked during Staging UAT.');
-      return;
-    }
+
     setFormError(null);
     setFormSuccess(null);
 
@@ -362,14 +360,17 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
       return;
     }
 
-    // 2. Update on Supabase
-    try {
-      await supabase
-        .from('authorized_users')
-        .update({ role: nextRole, updated_at: new Date().toISOString() })
-        .eq('email', targetUser.email.toLowerCase().trim());
-    } catch {
-      // Continue
+    // Staging role changes are committed by the protected backend RPC.
+    // Keep direct Supabase update only for legacy mode.
+    if (!stagingSafeMode) {
+      try {
+        await supabase
+          .from('authorized_users')
+          .update({ role: nextRole, updated_at: new Date().toISOString() })
+          .eq('email', targetUser.email.toLowerCase().trim());
+      } catch {
+        // Continue
+      }
     }
 
     // Update state
@@ -748,6 +749,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                   const isCurrentAuthUser = currentAuthUser?.email?.toLowerCase() === u.email.toLowerCase();
                   const isOnlyAdmin = u.role === 'admin' && totalAdmins <= 1;
                   const category = u.employeeCategory || 'regular';
+                  const isDrawn = drawnEmails.some(email => email.trim().toLowerCase() === u.email.trim().toLowerCase());
 
                   return (
                     <tr key={u.email} className="hover:bg-slate-800/40 transition-colors">
@@ -798,9 +800,19 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                       </td>
 
                       <td className="py-3.5 px-4">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                          <span>{u.status || 'active'}</span>
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
+                          u.status !== 'active'
+                            ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                            : isDrawn
+                              ? 'bg-slate-700/40 text-slate-400 border border-slate-600/40'
+                              : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${
+                            u.status !== 'active'
+                              ? 'bg-rose-400'
+                              : isDrawn ? 'bg-slate-400' : 'bg-emerald-400 animate-pulse'
+                          }`} />
+                          <span>{u.status !== 'active' ? u.status : isDrawn ? 'drawn' : 'active'}</span>
                         </span>
                       </td>
 
@@ -809,10 +821,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean }> = ({
                           {/* Switch Role Button */}
                           <button
                             onClick={() => handleChangeRole(u, u.role === 'admin' ? 'employee' : 'admin')}
-                            disabled={isOnlyAdmin}
-                            title={isOnlyAdmin ? 'Cannot downgrade the only administrator' : `Change role to ${u.role === 'admin' ? 'Participant' : 'Admin'}`}
+                            disabled={isOnlyAdmin || isDrawn || actionLoading}
+                            title={isOnlyAdmin ? 'Cannot downgrade the only administrator' : isDrawn ? 'Cannot change role after a completed draw' : `Change role to ${u.role === 'admin' ? 'Participant' : 'Admin'}`}
                             className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                              isOnlyAdmin
+                              isOnlyAdmin || isDrawn || actionLoading
                                 ? 'opacity-40 cursor-not-allowed bg-slate-800 text-slate-500'
                                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
                             }`}

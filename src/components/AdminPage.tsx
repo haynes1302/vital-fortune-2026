@@ -744,26 +744,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </p>
         </div>
 
-        {/* Quick Demo & Reset Controls (Temporarily Disabled under Migration Safety Lock) */}
+        {/* Reset Draw Controls */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative group">
-            <button
-              disabled
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800/50 border border-slate-700/50 text-slate-400 text-xs font-semibold cursor-not-allowed opacity-60 transition-all select-none"
-              title="Temporarily locked: Loading demo prizes is disabled during Supabase database migration to protect inventory."
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-400/80" />
-              <Sparkles className="w-3.5 h-3.5 text-slate-500" />
-              <span>Load Demo Prizes</span>
-            </button>
-            <div className="absolute top-full mt-1.5 right-0 hidden group-hover:block z-30 w-64 p-2.5 bg-slate-950 border border-slate-800 rounded-xl shadow-2xl text-[11px] text-slate-300 leading-tight pointer-events-none">
-              <span className="font-bold text-amber-400 flex items-center gap-1 mb-1">
-                <Lock className="w-3 h-3" /> Migration Safety Lock
-              </span>
-              Loading demo prizes is temporarily locked during the Supabase database migration to protect persistent inventory from overwrite.
-            </div>
-          </div>
-
           <div className="relative group">
             <button
               type="button"
@@ -895,7 +877,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <Upload className="w-7 h-7" />
             </div>
             <span className="text-sm font-semibold text-white mb-1">
-              Click to select or drag and drop your spreadsheet
+              Click to select your spreadsheet
             </span>
             <span className="text-xs text-slate-400">
               Excel (.xlsx, .xls) or CSV files up to 10MB
@@ -1041,7 +1023,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
         {itemSummaries.length === 0 ? (
           <div className="p-8 text-center text-slate-500 bg-slate-950/40 rounded-2xl border border-slate-800">
-            No prizes currently configured. Upload an Excel file or click &quot;Load Demo Prizes&quot; above to populate.
+            No prizes currently configured. Upload an Excel or CSV file to add prizes.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1431,7 +1413,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       </div>
 
       {/* SECTION: AUTHORIZED USERS */}
-      <UserManagement stagingSafeMode={stagingSafeMode} />
+      <UserManagement stagingSafeMode={stagingSafeMode} drawnEmails={state.drawRecords.map(r => r.employeeEmail)} />
 
       {/* SECTION 3: COMPLETED DRAWS RECORD */}
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
