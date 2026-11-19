@@ -75,9 +75,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ eventName = 'Company Lucky
           setFormError(
             response.status === 503 && result.error === 'ACTIVATION_NOT_READY'
               ? 'Account activation is not available yet. Please contact Admin.'
-              : result.error === 'ACTIVATION_REQUIRES_RECOVERY'
-                ? 'Activation requires Admin assistance. Do not retry.'
-                : 'Unable to activate account. Please verify your email and Setup Code, or contact your event administrator.'
+              : response.status === 429 || result.error === 'TOO_MANY_ACTIVATION_REQUESTS'
+                ? 'Too many activation attempts. Please wait 15 minutes before trying again, or contact Admin.'
+                : result.error === 'ACTIVATION_REQUIRES_RECOVERY'
+                  ? 'Activation requires Admin assistance. Do not retry.'
+                  : 'Unable to activate account. Please verify your email and Setup Code, or contact your event administrator.'
           );
           return;
         }
