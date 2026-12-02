@@ -79,17 +79,15 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-slate-950/95 backdrop-blur-md border-b border-amber-500/20 shadow-xl">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-50 w-full pt-4">
+      <div className="glass-panel relative flex h-16 w-full items-center justify-between gap-3 overflow-visible px-4 sm:h-[4.5rem] sm:px-5">
         {/* Brand / Logo */}
         <div 
-          onClick={() => onSelectTab('employee')}
+          onClick={() => onSelectTab(role === 'admin' ? 'admin' : 'employee')}
           className="flex items-center gap-2.5 cursor-pointer group shrink-0"
         >
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-amber-600 via-amber-500 to-yellow-300 p-0.5 shadow-lg group-hover:scale-105 transition-transform shrink-0">
-            <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
-              <Gift className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 group-hover:rotate-12 transition-transform" />
-            </div>
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#FFCD00]/40 bg-[#07080d]/70 sm:h-10 sm:w-10">
+              <Gift className="h-4 w-4 text-[#FFCD00] transition-transform duration-200 group-hover:rotate-12 sm:h-5 sm:w-5" />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
@@ -115,7 +113,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               soundManager.playTick(1.2);
             }}
             aria-label={isMuted ? 'Unmute sounds' : 'Mute sounds'}
-            className="p-2 sm:p-2.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-300 hover:text-amber-400 transition-colors shrink-0 cursor-pointer"
+            className="glass-field cursor-pointer p-2 text-slate-300 transition-colors duration-200 hover:text-[#FFCD00] sm:p-2.5"
             title={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-slate-500" /> : <Volume2 className="w-4 h-4 text-amber-400" />}
@@ -125,7 +123,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="relative shrink-0" ref={dropdownRef}>
             <button
               onClick={() => setDropdownOpen(prev => !prev)}
-              className="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-slate-900 to-slate-950 border border-amber-500/40 hover:border-amber-400 text-white text-xs sm:text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer"
+              className="glass-field flex cursor-pointer items-center gap-2 px-3 py-2 text-xs font-bold text-white transition-colors duration-200 hover:border-[#FFCD00] sm:px-4 sm:text-sm"
               aria-haspopup="true"
               aria-expanded={dropdownOpen}
             >
@@ -138,7 +136,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
             {/* Dropdown Menu Popup */}
             {dropdownOpen && (
-              <div className="absolute right-0 mt-2 w-64 rounded-2xl bg-slate-900 border-2 border-amber-500/40 shadow-2xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="glass-panel menu-drop p-2">
                 {/* User info header inside dropdown */}
                 {userEmail && (
                   <div className="px-3 py-2.5 mb-2 rounded-xl bg-slate-950 border border-slate-800/80">
@@ -171,7 +169,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                 {/* Navigation Options */}
                 <div className="space-y-1">
-                  {/* 1. Draw Page (Available to all users) */}
+                  {role !== 'admin' && (
                   <button
                     onClick={() => {
                       onSelectTab('employee');
@@ -179,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                       currentTab === 'employee'
-                        ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-bold'
+                        ? 'bg-[#FFCD00] text-[#07080d] font-bold'
                         : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                     }`}
                   >
@@ -189,6 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     </div>
                     {currentTab === 'employee' && <Check className="w-4 h-4" />}
                   </button>
+                  )}
 
                   {/* 2. Admin Page (Only if Admin, hidden for Employee) */}
                   {role === 'admin' && (
@@ -199,7 +198,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       }}
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         currentTab === 'admin'
-                          ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-bold'
+                          ? 'bg-[#FFCD00] text-[#07080d] font-bold'
                           : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >
@@ -220,7 +219,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       }}
                       className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         currentTab === 'stage'
-                          ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-bold'
+                          ? 'bg-[#FFCD00] text-[#07080d] font-bold'
                           : 'text-slate-200 hover:bg-slate-800 hover:text-white'
                       }`}
                     >

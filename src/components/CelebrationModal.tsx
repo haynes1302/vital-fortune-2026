@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Trophy, Sparkles, X, Calendar, Ticket, Gift } from 'lucide-react';
+import gsap from 'gsap';
 import { DrawRecord } from '../types/draw';
 
 interface CelebrationModalProps {
@@ -13,11 +14,20 @@ export const CelebrationModal: React.FC<CelebrationModalProps> = ({
   onClose,
   eventName: _eventName,
 }) => {
+  const prizeRef = useRef<HTMLDivElement>(null);
   const isTopPrize = record.prizeItem.toUpperCase().startsWith('TOP') || record.prizeCode.toUpperCase().startsWith('TOP-');
 
+  useEffect(() => {
+    const prize = prizeRef.current;
+    if (!prize) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const tween = gsap.fromTo(prize, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.7, ease: 'power2.out', delay: 0.15 });
+    return () => { tween.kill(); };
+  }, [record.prizeItem]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-300 overflow-y-auto">
-      <div className={`relative w-full ${isTopPrize ? 'max-w-4xl' : 'max-w-2xl'} my-auto bg-gradient-to-b from-slate-900 via-slate-900 to-amber-950/50 border-2 border-amber-400 rounded-3xl p-6 sm:p-8 text-center shadow-2xl gold-border-glow overflow-hidden`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md overflow-y-auto">
+      <div className={`glass-panel relative my-auto w-full p-6 text-center sm:p-8 ${isTopPrize ? 'max-w-4xl' : 'max-w-2xl'}`}>
         {/* Decorative background glows */}
         <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 bg-amber-500/25 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 right-0 w-72 h-72 bg-yellow-500/20 rounded-full blur-3xl pointer-events-none" />
@@ -74,7 +84,7 @@ export const CelebrationModal: React.FC<CelebrationModalProps> = ({
                 <Gift className="w-4 h-4 text-amber-400" />
                 <span>Awarded Prize</span>
               </span>
-              <div className="font-serif-gala text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-white tracking-tight break-words leading-none text-center drop-shadow-[0_4px_25px_rgba(255,255,255,0.45)]">
+              <div ref={prizeRef} className="font-serif-gala text-3xl sm:text-5xl md:text-6xl lg:text-7xl font-black text-white tracking-tight break-words leading-none text-center">
                 {record.prizeItem}
               </div>
             </div>
@@ -95,14 +105,14 @@ export const CelebrationModal: React.FC<CelebrationModalProps> = ({
 
         {/* Instructions */}
         <p className="text-xs text-slate-400 mb-5 bg-slate-900/50 rounded-xl p-3 border border-slate-800">
-          💡 <strong className="text-slate-200">How to claim:</strong> Screenshot this official voucher or present your prize code to event organizers.
+          <strong className="text-slate-200">How to claim:</strong> Screenshot this official voucher or present your prize code to event organizers.
         </p>
 
         {/* Action Button: Done */}
         <div className="space-y-2.5 max-w-sm mx-auto">
           <button
             onClick={onClose}
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 text-sm font-bold shadow-lg transition-transform active:scale-95 cursor-pointer"
+            className="brand-gradient w-full cursor-pointer rounded-xl py-3.5 text-sm font-bold transition-colors duration-200"
           >
             Wonderful, Thank You!
           </button>

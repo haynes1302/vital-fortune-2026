@@ -6,7 +6,7 @@ export const AccessDenied: React.FC = () => {
   const { user, logout, refreshAuthorization, authLoading } = useAuth();
 
   return (
-    <div className="min-h-screen bg-[#050811] text-slate-100 flex flex-col justify-center items-center px-4 py-12 relative selection:bg-amber-500 selection:text-slate-950">
+    <div className="min-h-screen text-slate-100 flex flex-col justify-center items-center px-4 py-12 relative">
       {/* Top right Logout button */}
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6 z-20">
         <button
@@ -18,9 +18,7 @@ export const AccessDenied: React.FC = () => {
         </button>
       </div>
 
-      <div className="fixed top-1/3 left-1/2 -translate-x-1/2 w-96 h-96 bg-rose-600/10 rounded-full blur-[140px] pointer-events-none" />
-
-      <div className="relative w-full max-w-md bg-gradient-to-b from-slate-900/95 via-slate-900/95 to-slate-950/95 border-2 border-rose-500/50 rounded-3xl p-6 sm:p-8 text-center shadow-2xl backdrop-blur-xl crimson-glow">
+      <div className="glass-panel relative w-full max-w-md p-6 text-center sm:p-8">
         
         {/* Warning Icon */}
         <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400">

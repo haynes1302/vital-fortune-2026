@@ -119,6 +119,9 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
 
   // 4. Configured Top Codes (persisted or populated from server)
   const [topCodes, setTopCodes] = useState<string[]>(() => {
+    if (stagingAwardMode) {
+      return (state.topPrizes || []).map(tp => tp.code.toUpperCase());
+    }
     if (state.topPrizes && state.topPrizes.length > 0) {
       return state.topPrizes.map(tp => tp.code.toUpperCase());
     }
@@ -143,8 +146,9 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
   }, [state.topPrizes]);
 
   useEffect(() => {
+    if (stagingAwardMode) return;
     localStorage.setItem('stage_top_codes', JSON.stringify(topCodes));
-  }, [topCodes]);
+  }, [topCodes, stagingAwardMode]);
 
   // Code input box state
   const [showCodeBox, setShowCodeBox] = useState(false);
@@ -252,6 +256,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
 
   // Auto-fill codes from participants who drew Top prizes on the draw page
   const handleAutoFillFromWinners = () => {
+    if (stagingAwardMode) return;
     const drawnTopRecords = state.drawRecords.filter(
       r => r.prizeItem.toUpperCase().startsWith('TOP') || r.prizeCode.toUpperCase().startsWith('TOP-')
     );
@@ -274,6 +279,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
   // Save entered codes
   const handleSaveCodes = (e: React.FormEvent) => {
     e.preventDefault();
+    if (stagingAwardMode) return;
     const cleaned = editingCodes.map((c, i) => c.trim().toUpperCase() || `TOP-${String(i + 1).padStart(2, '0')}`);
     setTopCodes(cleaned);
     setShowCodeBox(false);
@@ -404,7 +410,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
 
             throw new Error(uncertain
               ? 'Stage Award outcome is uncertain. Check Supabase before retrying.'
-              : String(result?.message || result?.error || 'Database rejected Stage Award.'));
+              : 'Database rejected this stage award. Check the record before trying again.');
           }
 
           winnerName = result.winnerName.trim();
@@ -504,15 +510,8 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
   };
 
   return (
-    <div className="w-full min-h-[calc(100vh-5rem)] bg-[#030712] text-slate-100 px-3 sm:px-6 py-6 sm:py-8 flex flex-col justify-between relative overflow-hidden select-none">
-      
-      {/* Background gala ambient glows */}
-      <div className="fixed top-1/4 left-1/4 w-[500px] h-[500px] bg-amber-500/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="fixed bottom-1/4 right-1/4 w-[500px] h-[500px] bg-rose-600/10 rounded-full blur-[140px] pointer-events-none" />
-      <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-yellow-500/5 rounded-full blur-[160px] pointer-events-none" />
-
-      {/* TOP STAGE HEADER BAR */}
-      <header className="relative z-10 flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-amber-500/20">
+    <div className="w-full min-h-[calc(100vh-5rem)] text-slate-100 px-3 sm:px-6 py-6 sm:py-8 flex flex-col justify-between relative overflow-hidden select-none">
+      <header className="glass-panel relative z-10 flex flex-wrap items-center justify-between gap-4 px-4 py-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-amber-600 via-yellow-400 to-amber-500 p-0.5 shadow-lg gold-border-glow">
             <div className="w-full h-full bg-slate-950 rounded-[14px] flex items-center justify-center">
@@ -705,7 +704,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
               ) : currentRankToDraw !== null ? (
                 <>
                   <Play className="w-5 h-5 fill-slate-950" />
-                  <span>Spin For TOP PRIZE #{currentRankToDraw}</span>
+                  <span>{stagingAwardMode ? `Award TOP PRIZE #${currentRankToDraw}` : `Spin For TOP PRIZE #${currentRankToDraw}`}</span>
                 </>
               ) : (
                 <>
@@ -714,6 +713,11 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
                 </>
               )}
             </button>
+            {stagingAwardMode && (
+              <p className="mt-3 text-center text-xs text-amber-200/90 max-w-md">
+                This spin writes a stage award. This browser chooses the code. Server-side selection is still required before the event if the result must be auditable.
+              </p>
+            )}
           </div>
         </section>
       </main>
@@ -828,7 +832,7 @@ export const StageBoard: React.FC<StageBoardProps> = ({ state, onRefreshState, r
       )}
 
       {/* ENTER TOP CODES MODAL / BOX */}
-      {showCodeBox && (
+      {showCodeBox && !stagingAwardMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-in fade-in">
           <div className="relative w-full max-w-lg bg-slate-900 border-2 border-amber-500/50 rounded-3xl p-6 text-left shadow-2xl gold-border-glow">
             

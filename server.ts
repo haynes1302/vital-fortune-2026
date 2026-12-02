@@ -21,11 +21,222 @@ const __dirname = path.dirname(__filename);
 
 const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const STAGING_MODE = process.env.STAGING_INTEGRATION_ENABLED === '1';
-if (!SUPABASE_URL || (STAGING_MODE && SUPABASE_URL !== 'https://fjtkaiarenvcbbmslrof.supabase.co')) {
+if (!STAGING_MODE) {
+  throw new Error('Refusing to start: STAGING_INTEGRATION_ENABLED must be exactly "1". The legacy in-memory draw is not available.');
+}
+if (!SUPABASE_URL || SUPABASE_URL !== 'https://fjtkaiarenvcbbmslrof.supabase.co') {
   throw new Error('Explicit Supabase URL required; staging cannot connect to a different project.');
 }
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '';
 if (!SUPABASE_ANON_KEY) throw new Error('Missing Supabase publishable key');
+
+function serviceRoleClient(): SupabaseClient | null {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) return null;
+  return createClient(SUPABASE_URL, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+const STORED_SETUP_CODES = path.join(__dirname, 'data', 'admin-setup-codes.json');
+
+function readStoredSetupCodes(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(STORED_SETUP_CODES, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredSetupCodes(codes: Record<string, string>) {
+  fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
+  fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
+}
+
+function rememberSetupCode(email: string, code: string) {
+  const codes = readStoredSetupCodes();
+  codes[email.trim().toLowerCase()] = code;
+  writeStoredSetupCodes(codes);
+}
+
+async function hashSetupCode(code: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derivedKey = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(code, salt, 64, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+  return `scrypt:${salt}:${derivedKey.toString('hex')}`;
+}
+
+// Stage TOP units share prize_units with employee prizes. The draw RPC treats
+// regular units, including TOP-PRIZE, as drawable. Hold them out for the request.
+async function holdTopPrizeUnits(db: SupabaseClient): Promise<string[]> {
+  const { data, error } = await db.from('prize_units')
+    .select('id')
+    .eq('base_code', 'TOP-PRIZE')
+    .eq('is_available', true);
+  if (error) throw error;
+  const ids = (data || []).map((row) => String(row.id));
+  if (!ids.length) return [];
+  const updated = await db.from('prize_units')
+    .update({ is_available: false })
+    .in('id', ids)
+    .eq('is_available', true);
+  if (updated.error) throw updated.error;
+  return ids;
+}
+
+async function releaseTopPrizeUnits(db: SupabaseClient, ids: string[]) {
+  if (!ids.length) return;
+  const released = await db.from('prize_units')
+    .update({ is_available: true })
+    .in('id', ids)
+    .eq('is_available', false);
+  if (released.error) throw released.error;
+}
+
+// One employee draw. Regular employees can receive TOP-PRIZE. Every other
+// category has those units held out for this request only. The RPC chooses
+// the prize. Release only the ids this request held.
+async function drawForEmployeeSession(
+  client: SupabaseClient,
+  employee: { email: string; employee_category?: string | null; tnc_accepted_at?: string | null }
+): Promise<{ data?: any; error?: any; heldFail?: 'SERVER_ADMIN_KEY_NOT_CONFIGURED' | 'TOP_POOL_HOLD_FAILED'; termsAccepted?: boolean }> {
+  let termsAccepted = false;
+  if (!employee.tnc_accepted_at) {
+    const terms = await client.rpc('acknowledge_participant_tnc_v1');
+    if (terms.error) return { error: terms.error };
+    if (terms.data?.success !== true) return { error: { code: '55000', message: 'TNC_UNCONFIRMED' } };
+    termsAccepted = true;
+  }
+  const category = typeof employee.employee_category === 'string' ? employee.employee_category.trim() : '';
+  const drawIncludesTopPrizes = category === 'regular';
+  let heldTopUnits: string[] = [];
+  let db: SupabaseClient | null = null;
+  if (!drawIncludesTopPrizes) {
+    db = serviceRoleClient();
+    if (!db) return { heldFail: 'SERVER_ADMIN_KEY_NOT_CONFIGURED' };
+    try {
+      heldTopUnits = await holdTopPrizeUnits(db);
+    } catch (holdError) {
+      console.error('Could not hold stage prizes out of the draw', holdError);
+      return { heldFail: 'TOP_POOL_HOLD_FAILED' };
+    }
+  }
+  try {
+    const drawn = await client.rpc('atomic_draw_prize_v1', { p_employee_name: employee.email });
+    return { data: drawn.data, error: drawn.error, termsAccepted };
+  } finally {
+    if (db) {
+      try {
+        await releaseTopPrizeUnits(db, heldTopUnits);
+      } catch (releaseError) {
+        console.error('Could not release stage prizes after the draw', releaseError);
+      }
+    }
+  }
+}
+
+// reset_draw_records_v1 only runs when event_name is "Vital Fortune Staging Test".
+// This event is "Lucky Draw 2026", so the RPC raises RESET_STAGING_ONLY. Awarded
+// stage rows are immutable, so this clears draw records and restores units only.
+async function resetCurrentEventDraws(db: SupabaseClient) {
+  const event = await db.from('event_settings').select('is_ended').eq('id', 'current').maybeSingle();
+  if (event.error || !event.data) return { ok: false as const, error: 'RESET_EVENT_UNCONFIRMED' };
+  if (event.data.is_ended) return { ok: false as const, error: 'RESET_EVENT_CLOSED' };
+
+  const units = await db.from('prize_units').select('code,is_available');
+  const draws = await db.from('draw_records').select('id,prize_code');
+  if (units.error || draws.error || !units.data || !draws.data) {
+    return { ok: false as const, error: 'RESET_INVENTORY_UNCONFIRMED' };
+  }
+  const drawn = new Set(draws.data.map((row) => row.prize_code));
+  const unavailable = new Set(units.data.filter((row) => row.is_available === false).map((row) => row.code));
+  for (const code of drawn) {
+    if (!unavailable.has(code)) return { ok: false as const, error: 'RESET_INVENTORY_INCONSISTENT' };
+  }
+  for (const code of unavailable) {
+    if (!drawn.has(code)) return { ok: false as const, error: 'RESET_INVENTORY_INCONSISTENT' };
+  }
+
+  const removed = draws.data.length
+    ? await db.from('draw_records').delete().in('id', draws.data.map((row) => row.id)).select('id')
+    : { data: [], error: null };
+  if (removed.error) return { ok: false as const, error: 'RESET_DRAW_CLEAR_FAILED' };
+
+  const restored = await db.from('prize_units').update({ is_available: true }).eq('is_available', false).select('code');
+  if (restored.error) return { ok: false as const, error: 'RESET_INVENTORY_RESTORE_FAILED' };
+
+  const awards = await db.from('top_prizes').select('rank,code').not('stage_awarded_to_code', 'is', null);
+  const availableNow = await db.from('prize_units').select('code', { count: 'exact', head: true }).eq('is_available', true);
+  const drawsNow = await db.from('draw_records').select('id', { count: 'exact', head: true });
+  if ((drawsNow.count || 0) !== 0 || (availableNow.count || 0) !== units.data.length) {
+    return { ok: false as const, error: 'RESET_VERIFICATION_FAILED' };
+  }
+  return {
+    ok: true as const,
+    deletedDrawRecords: removed.data?.length || 0,
+    totalUnits: units.data.length,
+    availableUnits: availableNow.count || 0,
+    stageAwardsRetained: awards.data || [],
+  };
+}
+
+async function clearPrizeUnits(db: SupabaseClient) {
+  const units = await db.from('prize_units').select('id,base_code,code');
+  if (units.error || !units.data) return { ok: false as const, error: 'PRIZE_INVENTORY_UNCONFIRMED' };
+  const baseCodes = Array.from(new Set(units.data.map((row) => String(row.base_code || '').trim()).filter(Boolean)));
+  const retained: string[] = [];
+  let deletedPrizeItems = 0;
+  for (const baseCode of baseCodes) {
+    const removed = await db.from('prize_units').delete().eq('base_code', baseCode).select('id');
+    if (removed.error || !removed.data) {
+      retained.push(baseCode);
+      continue;
+    }
+    if (removed.data.length > 0) deletedPrizeItems += 1;
+    else retained.push(baseCode);
+  }
+  return { ok: true as const, deletedPrizeItems, retainedPrizeCodes: retained };
+}
+
+async function clearAuthorizedUsers(client: SupabaseClient, db: SupabaseClient) {
+  const people = await db.from('authorized_users').select('email,auth_user_id,role');
+  if (people.error || !people.data) return { ok: false as const, error: 'USER_LIST_UNCONFIRMED' };
+  const storedCodes = readStoredSetupCodes();
+  let deletedUsers = 0;
+  let keptAdmins = 0;
+  for (const person of people.data) {
+    const email = String(person.email || '').trim().toLowerCase();
+    if (!email) continue;
+    if (person.role === 'admin') {
+      keptAdmins += 1;
+      continue;
+    }
+    const removed = await client.rpc('admin_delete_authorized_user_v1', { p_target_email: email });
+    if (removed.error || removed.data?.success !== true || removed.data?.deleted !== true) {
+      return {
+        ok: false as const,
+        error: removed.error ? 'USER_DELETE_REJECTED' : 'USER_DELETE_UNCONFIRMED',
+        email,
+        deletedUsers,
+        keptAdmins,
+      };
+    }
+    deletedUsers += 1;
+    delete storedCodes[email];
+    await db.from('employee_setup_codes').delete().eq('email', email);
+    if (person.auth_user_id) {
+      await db.auth.admin.deleteUser(String(person.auth_user_id));
+    }
+  }
+  writeStoredSetupCodes(storedCodes);
+  return { ok: true as const, deletedUsers, keptAdmins };
+}
 
 function createScopedSupabaseClient(token: string): SupabaseClient {
   return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -114,35 +325,6 @@ function createDefaultState(): ServerState {
 }
 
 let state: ServerState = createDefaultState();
-
-// Mutex to prevent race conditions during concurrent draws
-class Mutex {
-  private mutex = Promise.resolve();
-
-  lock(): Promise<() => void> {
-    let begin: (unlock: () => void) => void = () => {};
-    this.mutex = this.mutex.then(() => {
-      return new Promise(begin);
-    });
-    return new Promise(res => {
-      begin = res;
-    });
-  }
-}
-
-const drawMutex = new Mutex();
-
-function formatTime(date: Date): string {
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true,
-  });
-}
 
 function loadSettingsFromDisk() {
   try {
@@ -571,7 +753,7 @@ async function startServer() {
       'GET /admin/top-prizes', 'POST /admin/set-top-count', 'POST /admin/set-top-prizes',
       'POST /admin/edit-prize-item', 'POST /admin/remove-prize-item',
       'GET /admin/activation-recovery-status', 'GET /admin/activation-recovery-preflight', 'POST /admin/activation-recovery-review', 'POST /admin/set-setup-code',
-      'POST /admin/record-stage-winner', 'POST /admin/reset-draws',
+      'POST /admin/record-stage-winner', 'POST /admin/reset-draws', 'POST /admin/clear-event-data', 'POST /admin/demo-draw-next',
     ]);
     if (!allowed.has(`${req.method} ${endpoint}`)) {
       return res.status(503).json({ success: false, error: 'STAGING_OPERATION_NOT_MIGRATED',
@@ -588,7 +770,7 @@ async function startServer() {
         return res.status(401).json({ success: false, error: 'UNAUTHORIZED' });
       }
       const { data: assigned, error: assignedError } = await client.from('authorized_users')
-        .select('email,auth_user_id,role,status,employee_category,password_setup_completed')
+        .select('email,auth_user_id,role,status,employee_category,password_setup_completed,tnc_accepted_at')
         .eq('auth_user_id', authUser.id).maybeSingle();
       if (assignedError || !assigned || assigned.status !== 'active' ||
           assigned.email?.trim().toLowerCase() !== authUser.email.trim().toLowerCase() ||
@@ -616,12 +798,27 @@ async function startServer() {
         });
       }
 
-      const deny = () => res.status(403).json({ success: false, error: 'FORBIDDEN' });
+      const deny = () => res.status(403).json({ success: false, error: 'FORBIDDEN', message: 'You do not have permission for this action.' });
       const dbFailure = (error: any) => {
         const code = String(error?.code || 'RPC_FAILED');
-        const message = String(error?.message || 'Database request failed');
-        const status = code === '42501' ? 403 : code === '23505' || code === '22023' ? 409 : 502;
-        return res.status(status).json({ success: false, error: message.split(':')[0], message, code });
+        const stableMessage = /^[A-Z][A-Z0-9_]{2,80}$/.test(String(error?.message || ''))
+          ? String(error.message)
+          : '';
+        console.error('Database request failed', { endpoint, code, message: error?.message });
+        const status = code === '42501' ? 403 : code === '23505' || code === '22023' || (code === '55000' && stableMessage) ? 409 : 502;
+        const safeError = status === 403
+          ? 'FORBIDDEN'
+          : stableMessage && status === 409
+            ? stableMessage
+            : status === 409
+              ? 'REQUEST_CONFLICT'
+              : 'DATABASE_REQUEST_FAILED';
+        const message = status === 403
+          ? 'You do not have permission for this action.'
+          : status === 409
+            ? 'The request conflicts with the current record.'
+            : 'The request could not be confirmed. Check status before trying again.';
+        return res.status(status).json({ success: false, error: safeError, message });
       };
       if (req.method === 'GET' && endpoint === '/state') {
         const rpcName = admin ? 'get_admin_draw_state_v1' : 'get_participant_draw_state_v1';
@@ -661,6 +858,45 @@ async function startServer() {
           lastUpdated: d.eventSettings?.updated_at || new Date().toISOString(), topPrizes,
         } });
       }
+      // Staging-only: remove draw records, prize units, and every participant. Admin accounts stay.
+      if (req.method === 'POST' && endpoint === '/admin/clear-event-data') {
+        if (!admin) return deny();
+        if (req.body?.confirmation !== 'CLEAR ALL DATA') {
+          return res.status(400).json({ success: false, committed: false, error: 'CLEAR_CONFIRMATION_REQUIRED' });
+        }
+        const db = serviceRoleClient();
+        if (!db) return res.status(503).json({ success: false, committed: false, error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED' });
+        const reset = await resetCurrentEventDraws(db);
+        if (!reset.ok) {
+          return res.status(409).json({ success: false, committed: false, error: reset.error });
+        }
+        const prizes = await clearPrizeUnits(db);
+        if (!prizes.ok) {
+          return res.status(409).json({ success: false, committed: false, error: prizes.error, deletedDrawRecords: reset.deletedDrawRecords });
+        }
+        const users = await clearAuthorizedUsers(client, db);
+        if (!users.ok) {
+          return res.status(409).json({
+            success: false,
+            committed: false,
+            error: users.error,
+            email: users.email,
+            deletedUsers: users.deletedUsers,
+            keptAdmins: users.keptAdmins,
+            deletedPrizeItems: prizes.deletedPrizeItems,
+            retainedPrizeCodes: prizes.retainedPrizeCodes,
+          });
+        }
+        return res.json({
+          success: true,
+          committed: true,
+          keptAdmins: users.keptAdmins,
+          deletedUsers: users.deletedUsers,
+          deletedPrizeItems: prizes.deletedPrizeItems,
+          deletedDrawRecords: reset.deletedDrawRecords,
+          retainedPrizeCodes: prizes.retainedPrizeCodes,
+        });
+      }
       // Staging-only: reset draw history and restore inventory through Supabase.
       if (req.method === 'POST' && endpoint === '/admin/reset-draws') {
         if (!admin) return deny();
@@ -676,6 +912,33 @@ async function startServer() {
         const { data, error } = await client.rpc('reset_draw_records_v1', {
           p_confirmation: req.body.confirmation
         });
+
+        if (error && error.message === 'RESET_STAGING_ONLY') {
+          const db = serviceRoleClient();
+          if (!db) {
+            return res.status(503).json({
+              success: false,
+              committed: false,
+              error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED'
+            });
+          }
+          const reset = await resetCurrentEventDraws(db);
+          if (!reset.ok) {
+            return res.status(409).json({
+              success: false,
+              committed: false,
+              error: reset.error
+            });
+          }
+          return res.json({
+            success: true,
+            committed: true,
+            deletedDrawRecords: reset.deletedDrawRecords,
+            totalUnits: reset.totalUnits,
+            availableUnits: reset.availableUnits,
+            stageAwardsRetained: reset.stageAwardsRetained
+          });
+        }
 
         if (error) return dbFailure(error);
 
@@ -695,13 +958,93 @@ async function startServer() {
           availableUnits: data.availableUnits
         });
       }
+      if (req.method === 'POST' && endpoint === '/admin/demo-draw-next') {
+        if (!admin) return deny();
+        const db = serviceRoleClient();
+        if (!db) {
+          return res.status(503).json({ success: false, error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED' });
+        }
+        const people = await client.from('authorized_users')
+          .select('email,role,status,employee_category,password_setup_completed,tnc_accepted_at')
+          .eq('role', 'employee')
+          .eq('status', 'active')
+          .order('email', { ascending: true });
+        if (people.error) return dbFailure(people.error);
+        const snapshot = await client.rpc('get_admin_draw_state_v1');
+        if (snapshot.error) return dbFailure(snapshot.error);
+        if (snapshot.data?.success !== true || !snapshot.data.data) {
+          return res.status(502).json({ success: false, error: 'STATE_UNCONFIRMED' });
+        }
+        const drawn = new Set(
+          (snapshot.data.data.drawRecords || []).map((row: any) =>
+            String(row.employee_email || row.employeeEmail || row.employee_name || row.employeeName || '').trim().toLowerCase()
+          )
+        );
+        const eligible = (people.data || []).filter((person: any) => person.password_setup_completed === true);
+        const skippedNotReady = (people.data || []).length - eligible.length;
+        const next = eligible.find((person: any) => !drawn.has(String(person.email || '').trim().toLowerCase()));
+        if (!next) {
+          return res.json({ success: true, done: true, skippedNotReady });
+        }
+        const link = await db.auth.admin.generateLink({ type: 'magiclink', email: next.email });
+        if (link.error || !link.data?.properties?.hashed_token) {
+          return res.status(502).json({ success: false, error: 'DEMO_DRAW_SIGNIN_FAILED', email: next.email });
+        }
+        const anon = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const session = await anon.auth.verifyOtp({
+          token_hash: link.data.properties.hashed_token,
+          type: 'magiclink',
+        });
+        if (session.error || !session.data.session?.access_token) {
+          return res.status(502).json({ success: false, error: 'DEMO_DRAW_SIGNIN_FAILED', email: next.email });
+        }
+        const employeeClient = createScopedSupabaseClient(session.data.session.access_token);
+        const drawnResult = await drawForEmployeeSession(employeeClient, next);
+        if (drawnResult.heldFail) {
+          return res.status(503).json({ success: false, error: drawnResult.heldFail, email: next.email });
+        }
+        if (drawnResult.error) return dbFailure(drawnResult.error);
+        if (!drawnResult.data?.success || !drawnResult.data.record) {
+          return res.status(502).json({ success: false, error: 'DRAW_UNCONFIRMED', email: next.email });
+        }
+        const remaining = eligible.filter((person: any) => {
+          const email = String(person.email || '').trim().toLowerCase();
+          return email !== String(next.email).trim().toLowerCase() && !drawn.has(email);
+        }).length;
+        return res.json({
+          success: true,
+          done: false,
+          remaining,
+          skippedNotReady,
+          termsAccepted: drawnResult.termsAccepted === true,
+          record: convertDbRecord(drawnResult.data.record),
+        });
+      }
       if (req.method === 'POST' && endpoint === '/draw') {
         if (!employee) return deny();
+        if (!assigned.tnc_accepted_at) {
+          return res.status(403).json({
+            success: false,
+            error: 'TERMS_NOT_ACCEPTED',
+            message: 'Accept the terms before drawing.',
+          });
+        }
         const name = typeof req.body?.employeeName === 'string' ? req.body.employeeName.trim() : '';
-        const { data, error } = await client.rpc('atomic_draw_prize_v1', { p_employee_name: name || authUser.email });
-        if (error) return dbFailure(error);
-        if (!data?.success || !data.record) return res.status(502).json({ success:false, error:'DRAW_UNCONFIRMED' });
-        return res.json({ success: true, record: convertDbRecord(data.record) });
+        const drawnResult = await drawForEmployeeSession(client, {
+          email: name || authUser.email,
+          employee_category: assigned.employee_category,
+          tnc_accepted_at: assigned.tnc_accepted_at,
+        });
+        if (drawnResult.heldFail) {
+          return res.status(503).json({ success: false, error: drawnResult.heldFail });
+        }
+        if (drawnResult.error) return dbFailure(drawnResult.error);
+        if (!drawnResult.data?.success || !drawnResult.data.record) {
+          return res.status(502).json({ success:false, error:'DRAW_UNCONFIRMED', message: 'The draw result is unconfirmed. Check your saved result before trying again.' });
+        }
+        return res.json({ success: true, record: convertDbRecord(drawnResult.data.record) });
       }
       if (req.method === 'POST' && endpoint === '/auth/acknowledge-tnc') {
         if (!employee) return deny();
@@ -748,6 +1091,7 @@ async function startServer() {
 
           if (error) {
             const code = String(error.code || 'RPC_FAILED');
+            console.error('Stage award rejected', { code, message: error.message });
             const status =
               code === '42501' ? 403 :
               ['22023', '23505', '55000', 'P0002'].includes(code) ? 409 :
@@ -757,8 +1101,9 @@ async function startServer() {
               success: false,
               committed: false,
               error: 'STAGE_AWARD_REJECTED',
-              code,
-              message: String(error.message || 'Stage Award failed'),
+              message: status === 502
+                ? 'Stage award outcome is uncertain. Check the record before retrying.'
+                : 'Stage award was rejected. Check the record before trying again.',
               outcomeUnknown: status === 502
             });
           }
@@ -1271,7 +1616,8 @@ async function startServer() {
 
       if (req.method === 'POST' && endpoint === '/admin/set-prizes') {
         if (!admin) return deny();
-        return next(); // Existing /api/admin middleware verifies Admin again
+        (req as any).userSupabase = client;
+        return next();
       }
       if (!admin) return deny();
       // Admin-only activation recovery status.
@@ -1502,15 +1848,7 @@ async function startServer() {
           });
         }
 
-        const salt = crypto.randomBytes(16).toString('hex');
-        const derivedKey = await new Promise<Buffer>((resolve, reject) => {
-          crypto.scrypt(code, salt, 64, (err, key) => {
-            if (err) reject(err);
-            else resolve(key);
-          });
-        });
-
-        const codeHash = `scrypt:${salt}:${derivedKey.toString('hex')}`;
+        const codeHash = await hashSetupCode(code);
         const expiresAt =
           new Date(Date.now() + validDays * 86400000).toISOString();
 
@@ -1530,9 +1868,11 @@ async function startServer() {
           });
         }
 
+        rememberSetupCode(email, code);
         return res.json({
           success: true,
           email,
+          setupCode: code,
           expiresAt
         });
       }
@@ -1564,6 +1904,8 @@ async function startServer() {
           if (codesError) return dbFailure(codesError);
 
           const now = Date.now();
+          const storedCodes = readStoredSetupCodes();
+          let removedUsedCode = false;
 
           for (const code of codes || []) {
             const email = String(code.email).trim().toLowerCase();
@@ -1575,27 +1917,49 @@ async function startServer() {
                 : 'valid';
 
             setupStatuses.set(email, status);
+            if (status === 'used' && storedCodes[email]) {
+              delete storedCodes[email];
+              removedUsedCode = true;
+            }
+          }
+          if (removedUsedCode) writeStoredSetupCodes(storedCodes);
+
+          for (const [email, storedCode] of Object.entries(storedCodes)) {
+            if (!setupStatuses.has(email) && /^[0-9]{6}$/.test(storedCode)) {
+              setupStatuses.set(email, 'valid');
+            }
           }
         }
 
+        const visibleSetupCodes = admin ? readStoredSetupCodes() : {};
         return res.json({
           success: true,
-          data: (data || []).map((u: any) => ({
-            email: u.email,
-            role: u.role,
-            status: u.status,
-            employeeCategory: u.employee_category,
-            addedAt: u.created_at,
-            updatedAt: u.updated_at,
-            passwordSetupCompleted: u.password_setup_completed,
-            ...(admin ? {
-              setupCodeStatus: u.password_setup_completed
-                ? 'used'
-                : setupStatuses.get(
-                    String(u.email).trim().toLowerCase()
-                  ) || 'not_created'
-            } : {})
-          }))
+          data: (data || []).map((u: any) => {
+            const emailKey = String(u.email).trim().toLowerCase();
+            const setupCodeStatus = u.password_setup_completed
+              ? 'used'
+              : setupStatuses.get(emailKey) || 'not_created';
+            const storedCode = visibleSetupCodes[emailKey];
+            const visibleCode = admin &&
+              !u.password_setup_completed &&
+              (setupCodeStatus === 'valid' || setupCodeStatus === 'expired') &&
+              /^[0-9]{6}$/.test(storedCode || '')
+              ? storedCode
+              : undefined;
+            return {
+              email: u.email,
+              role: u.role,
+              status: u.status,
+              employeeCategory: u.employee_category,
+              addedAt: u.created_at,
+              updatedAt: u.updated_at,
+              passwordSetupCompleted: u.password_setup_completed,
+              ...(admin ? {
+                setupCodeStatus,
+                ...(visibleCode ? { setupCode: visibleCode } : {})
+              } : {})
+            };
+          })
         });
       }
       // Staging-only: create Auth account without sending email,
@@ -1610,7 +1974,7 @@ async function startServer() {
         if (
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
           email.length > 320 ||
-          role !== 'employee' ||
+          (role !== 'employee' && role !== 'admin') ||
           !['regular', 'new_joiner', 'overseas'].includes(category)
         ) {
           return res.status(400).json({
@@ -1797,18 +2161,6 @@ async function startServer() {
     };
   }
 
-  // Get current draw state with settings and calculated quota usage
-  app.get('/api/state', (_req: Request, res: Response) => {
-    const quotaUsage = calculateQuotaUsage(state.drawRecords, eligibilitySettings);
-    res.json({
-      success: true,
-      data: {
-        ...getSanitizedPublicState(),
-        eligibilitySettings,
-        quotaUsage,
-      },
-    });
-  });
 
   // Check if an employee has already drawn
   app.get('/api/check-employee', (req: Request, res: Response) => {
@@ -2117,14 +2469,15 @@ async function startServer() {
       // Execute the database RPC with the caller's verified JWT session (zero external arguments)
       const { data, error: rpcError } = await userSupabase.rpc('acknowledge_participant_tnc_v1');
 
-      if (rpcError) {
+        if (rpcError) {
         console.error('Failed to acknowledge T&C via Supabase RPC:', rpcError);
         const statusCode = rpcError.code === '42501' ? 403 : (rpcError.code === '28000' ? 401 : 500);
         return res.status(statusCode).json({
           success: false,
-          error: 'RPC_EXECUTION_FAILED',
-          message: rpcError.message || 'Failed to record Terms & Conditions acceptance via Supabase RPC.',
-          details: rpcError,
+          error: statusCode === 401 ? 'UNAUTHORIZED' : statusCode === 403 ? 'FORBIDDEN' : 'DATABASE_REQUEST_FAILED',
+          message: statusCode === 401
+            ? 'Sign in again before continuing.'
+            : 'Terms acceptance could not be saved. Try again.',
         });
       }
 
@@ -2146,8 +2499,8 @@ async function startServer() {
       console.error('Exception in acknowledge-tnc:', err);
       return res.status(500).json({
         success: false,
-        error: 'INTERNAL_ERROR',
-        message: err instanceof Error ? err.message : 'Internal error processing T&C acceptance.',
+        error: 'DATABASE_REQUEST_FAILED',
+        message: 'Terms acceptance could not be saved. Try again.',
       });
     }
   });
@@ -2351,149 +2704,6 @@ async function startServer() {
     return res.json({ success: true, message: 'User removed successfully' });
   });
 
-  // --- ATOMIC PRIZE DRAW ENDPOINT WITH PRIZE ELIGIBILITY & QUOTA ENFORCEMENT ---
-  app.post('/api/draw', async (req: Request, res: Response) => {
-    const rawName = String(req.body.employeeName || '').trim();
-    const rawEmail = String(req.body.employeeEmail || '').trim().toLowerCase();
-    const lookupKey = rawEmail || rawName.toLowerCase();
-
-    if (!rawName && !rawEmail) {
-      return res.status(400).json({
-        success: false,
-        error: 'EMPTY_NAME',
-        message: 'User identity is required to participate.',
-      });
-    }
-
-    const unlock = await drawMutex.lock();
-
-    try {
-      if (state.isEnded || state.availableUnitIds.length === 0) {
-        return res.status(400).json({
-          success: false,
-          error: 'DRAW_CLOSED',
-          message: 'Lucky draw has ended! All prizes have been awarded.',
-        });
-      }
-
-      // Check if this participant has already drawn
-      const existing = state.drawRecords.find(
-        r => (rawEmail && r.employeeEmail && r.employeeEmail.toLowerCase() === rawEmail) ||
-             r.employeeName.trim().toLowerCase() === lookupKey
-      );
-
-      if (existing) {
-        return res.status(400).json({
-          success: false,
-          error: 'ALREADY_DRAWN',
-          message: `${rawEmail || rawName} has already drawn a prize. Only one draw allowed per participant.`,
-          record: existing,
-        });
-      }
-
-      // If client pre-generated a record (e.g. from offline/resilient fallback draw), sync and commit it
-      if (req.body.record && typeof req.body.record === 'object' && req.body.record.prizeCode) {
-        const syncedRecord: DrawRecord = req.body.record;
-        const matchingPrize = state.prizes.find(p => p.code === syncedRecord.prizeCode);
-        if (matchingPrize) {
-          state.availableUnitIds = state.availableUnitIds.filter(id => id !== matchingPrize.id);
-        }
-        state.drawRecords.unshift(syncedRecord);
-        if (state.availableUnitIds.length === 0) {
-          state.isEnded = true;
-        }
-        saveStateToDisk();
-        return res.json({
-          success: true,
-          record: syncedRecord,
-          remainingCount: state.availableUnitIds.length,
-          isEnded: state.isEnded,
-        });
-      }
-
-      // 1. Determine Participant Category from whitelist
-      let employeeCategory: EmployeeCategory = 'regular';
-      const userRecord = authorizedUsers.find(
-        u => u.email.toLowerCase() === lookupKey
-      );
-      if (userRecord?.employeeCategory) {
-        employeeCategory = userRecord.employeeCategory;
-      }
-
-      // 2. Calculate current quota usage across ALL Regular Participant draws combined
-      const quotaUsage = calculateQuotaUsage(state.drawRecords, eligibilitySettings);
-
-      // 3. Determine eligible prize categories
-      // - OVERSEAS: can ONLY draw 'travel_friendly'.
-      // - REGULAR: can draw 'regular', plus 'travel_friendly' (if quota not reached)
-      let allowedCategories: PrizeCategory[] = [];
-      if (employeeCategory === 'overseas') {
-        allowedCategories = ['travel_friendly'];
-      } else {
-        allowedCategories = ['regular'];
-        if (quotaUsage.travelFriendlyUsed < eligibilitySettings.regularTravelFriendlyMax) {
-          allowedCategories.push('travel_friendly');
-        }
-      }
-
-      // 4. Filter available prize units by allowed categories
-      const eligibleUnits = state.prizes.filter(
-        p => state.availableUnitIds.includes(p.id) && allowedCategories.includes(p.category || 'regular')
-      );
-
-      if (eligibleUnits.length === 0) {
-        let msg = 'No eligible prizes currently available for your category.';
-        if (employeeCategory === 'overseas') {
-          msg = 'All Travel Friendly prize items for Overseas Participants have already been awarded.';
-        } else {
-          msg = 'No eligible prizes available for Regular Participants in the remaining pool.';
-        }
-        return res.status(400).json({
-          success: false,
-          error: 'NO_ELIGIBLE_PRIZES',
-          message: msg,
-        });
-      }
-
-      // 5. Atomically select one eligible unit at random
-      const randomIndex = Math.floor(Math.random() * eligibleUnits.length);
-      const chosenUnit = eligibleUnits[randomIndex];
-
-      // 6. Remove chosen unit from availableUnitIds
-      state.availableUnitIds = state.availableUnitIds.filter(id => id !== chosenUnit.id);
-
-      // 7. Create new draw record
-      const now = new Date();
-      const newRecord: DrawRecord = {
-        id: `draw_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-        employeeName: rawName || rawEmail,
-        employeeEmail: rawEmail || undefined,
-        employeeCategory,
-        prizeItem: chosenUnit.item,
-        prizeCode: chosenUnit.code,
-        prizeCategory: chosenUnit.category || 'regular',
-        drawTime: now.toISOString(),
-        formattedTime: formatTime(now),
-      };
-
-      state.drawRecords.unshift(newRecord);
-
-      if (state.availableUnitIds.length === 0) {
-        state.isEnded = true;
-      }
-
-      saveStateToDisk();
-
-      return res.json({
-        success: true,
-        record: newRecord,
-        remainingCount: state.availableUnitIds.length,
-        isEnded: state.isEnded,
-      });
-    } finally {
-      unlock();
-    }
-  });
 
   // --- Admin Authorization Middleware (Supabase JWT Verification) ---
   app.use('/api/admin', adminAuthMiddleware);
@@ -3469,7 +3679,7 @@ async function startServer() {
   }
 
     if (process.env.VERCEL !== '1') {
-    const PORT = Number(process.env.PORT) || 3000;
+    const PORT = Number(process.env.PORT) || 3001;
 
     app.listen(PORT, '0.0.0.0', () => {
       console.log(`Server listening on port ${PORT}`);

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { LuckyDrawState, PrizeUnit, DrawRecord, PrizeCategory } from './types/draw';
 import { Navbar } from './components/Navbar';
 import { EmployeePage } from './components/EmployeePage';
@@ -26,14 +26,42 @@ const DEFAULT_STATE: LuckyDrawState = {
   lastUpdated: new Date().toISOString(),
 };
 
+function participantDrawMessage(error?: string, message?: string): string {
+  switch (error) {
+    case 'TERMS_NOT_ACCEPTED':
+      return 'Accept the terms before drawing.';
+    case 'DRAW_UNCONFIRMED':
+    case 'NETWORK_UNCONFIRMED':
+      return 'The draw result is unconfirmed. Spin stays locked until a confirmed status check shows you have not drawn.';
+    case 'DATABASE_REQUEST_FAILED':
+    case 'REQUEST_CONFLICT':
+      return 'The draw could not be confirmed. Check your status before trying again.';
+    case 'FORBIDDEN':
+      return 'You do not have permission to draw.';
+    case 'NO_ELIGIBLE_PRIZES':
+    case 'ALREADY_DRAWN':
+      return message || 'Drawing is not currently available.';
+    default:
+      return 'Unable to draw. Check your status before trying again.';
+  }
+}
+
 export default function App() {
   const { user, role, employeeCategory, isAuthorized, authLoading, tncAcceptedAt, refreshAuthorization, logout } = useAuth();
 
   const [state, setState] = useState<LuckyDrawState>(DEFAULT_STATE);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [currentTab, setCurrentTab] = useState<'employee' | 'admin' | 'stage'>('employee');
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [celebrationRecord, setCelebrationRecord] = useState<DrawRecord | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [, setIsLoading] = useState<boolean>(true);
+  const [stateConfirmed, setStateConfirmed] = useState(false);
+  const [stateNotice, setStateNotice] = useState<string | null>(null);
+  const stateConfirmedRef = useRef(false);
+  const stateRequestRef = useRef<Promise<boolean> | null>(null);
+  const drawInFlightRef = useRef(false);
+  const adminHomeForUid = useRef<string | null>(null);
 
   const [passwordGate, setPasswordGate] = useState<{
     uid: string;
@@ -85,25 +113,51 @@ export default function App() {
     }
   }, [role, currentTab]);
 
+  // Admins land on the Admin page after sign-in. A later Draw Page choice stays put.
+  useEffect(() => {
+    if (role !== 'admin' || !user?.uid) return;
+    if (adminHomeForUid.current === user.uid) return;
+    adminHomeForUid.current = user.uid;
+    setCurrentTab('admin');
+  }, [role, user?.uid]);
+
   const fetchState = useCallback(async (): Promise<boolean> => {
-    if (!user || !isAuthorized || !role) {
-      setIsLoading(false);
-      return false;
-    }
+    if (stateRequestRef.current) return stateRequestRef.current;
+    const request = (async (): Promise<boolean> => {
+      if (!user || !isAuthorized || !role) {
+        setIsLoading(false);
+        return false;
+      }
+      try {
+        const response = await adminFetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`State unavailable (${response.status})`);
+        const json = await response.json();
+        if (!json.success || !json.data) throw new Error('State was not confirmed');
+        const next = { ...json.data, isEnded: json.data.isEnded === true };
+        stateRef.current = next;
+        setState(next);
+        stateConfirmedRef.current = true;
+        setStateConfirmed(true);
+        setStateNotice(null);
+        return true;
+      } catch (err) {
+        console.error('Secure state read failed', err);
+        if (stateConfirmedRef.current) {
+          setStateNotice('Status refresh failed. Showing the last confirmed result.');
+        } else {
+          setStateNotice('Lucky draw status could not be confirmed. Retry before drawing.');
+          setState(prev => ({ ...prev, isEnded: false }));
+        }
+        return false;
+      } finally {
+        setIsLoading(false);
+      }
+    })();
+    stateRequestRef.current = request;
     try {
-      const response = await adminFetch('/api/state', { cache: 'no-store' });
-      if (!response.ok) throw new Error(`State unavailable (${response.status})`);
-      const json = await response.json();
-      if (!json.success || !json.data) throw new Error('State was not confirmed');
-      setState(json.data);
-      return true;
-    } catch (err) {
-      // Never fall back to old client cache or invent inventory upon a failed read.
-      setState({ ...DEFAULT_STATE, isEnded: true, canAttemptDraw: false });
-      console.error('Secure state read failed', err);
-      return false;
+      return await request;
     } finally {
-      setIsLoading(false);
+      stateRequestRef.current = null;
     }
   }, [user?.uid, isAuthorized, role]);
 
@@ -126,9 +180,17 @@ export default function App() {
     success: boolean; record?: DrawRecord; error?: string; message?: string
   }> => {
     if (role !== 'employee') return { success: false, error: 'FORBIDDEN', message: 'Admin cannot draw.' };
-    if (STAGING_MODE && !state.canAttemptDraw) return {
+    if (!stateConfirmedRef.current) return {
+      success: false, error: 'STATE_UNCONFIRMED', message: 'Lucky draw status could not be confirmed. Retry before drawing.'
+    };
+    const current = stateRef.current;
+    if (current.isEnded || (STAGING_MODE && !current.canAttemptDraw)) return {
       success: false, error: 'NO_ELIGIBLE_PRIZES', message: 'Drawing is not currently available.'
     };
+    if (drawInFlightRef.current) {
+      return { success: false, error: 'DRAW_IN_FLIGHT', message: 'A draw request is already in progress.' };
+    }
+    drawInFlightRef.current = true;
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15000);
@@ -147,11 +209,21 @@ export default function App() {
         const existing = await getPersistedOwnRecord();
         if (existing) return { success: true, record: existing };
       }
-      return { success: false, error: json.error || 'DRAW_FAILED', message: json.message || 'Please check your draw status.' };
+      return {
+        success: false,
+        error: json.error || 'DRAW_FAILED',
+        message: participantDrawMessage(json.error, json.message),
+      };
     } catch {
       const existing = await getPersistedOwnRecord();
       if (existing) return { success: true, record: existing };
-      return { success: false, error: 'NETWORK_UNCONFIRMED', message: 'Connection interrupted. Check your draw status before trying again.' };
+      return {
+        success: false,
+        error: 'NETWORK_UNCONFIRMED',
+        message: 'The draw result is unconfirmed. Spin stays locked until a confirmed status check shows you have not drawn.',
+      };
+    } finally {
+      drawInFlightRef.current = false;
     }
   };
 
@@ -161,7 +233,12 @@ export default function App() {
       if (!response.ok) return null;
       const json = await response.json();
       if (json.success && json.data) {
-        setState(json.data);
+        const next = { ...json.data, isEnded: json.data.isEnded === true };
+        stateRef.current = next;
+        setState(next);
+        stateConfirmedRef.current = true;
+        setStateConfirmed(true);
+        setStateNotice(null);
         return json.data.drawRecords?.[0] || null;
       }
     } catch { /* Unknown result remains unconfirmed */ }
@@ -252,6 +329,56 @@ export default function App() {
         success: false,
         error: 'Connection interrupted or response unavailable. The import may have completed. Check Supabase inventory before trying again.'
       };
+    }
+  };
+
+  // Admin demo: one server-chosen prize for the next employee who has not drawn.
+  const handleDemoDrawNext = async () => {
+    if (role !== 'admin') return { success: false, error: 'FORBIDDEN' };
+    try {
+      const res = await adminFetch('/api/admin/demo-draw-next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true) {
+        return { success: false, error: data.error || 'DRAW_UNCONFIRMED', email: data.email };
+      }
+      return {
+        success: true,
+        done: data.done === true,
+        remaining: data.remaining,
+        skippedNotReady: data.skippedNotReady,
+        record: data.record,
+      };
+    } catch {
+      return { success: false, error: 'DRAW_UNCONFIRMED' };
+    }
+  };
+
+  // Admin: clear prizes, draw records, and every user except the signed-in admin.
+  const handleClearData = async () => {
+    if (role !== 'admin') return { success: false, error: 'FORBIDDEN' };
+    try {
+      const res = await adminFetch('/api/admin/clear-event-data', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmation: 'CLEAR ALL DATA' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true || data.committed !== true) {
+        return { success: false, error: data.error || 'CLEAR_UNCONFIRMED' };
+      }
+      return {
+        success: true,
+        keptAdmins: data.keptAdmins,
+        deletedUsers: data.deletedUsers,
+        deletedPrizeItems: data.deletedPrizeItems,
+        retainedPrizeCodes: data.retainedPrizeCodes,
+      };
+    } catch {
+      return { success: false, error: 'CLEAR_UNCONFIRMED' };
     }
   };
 
@@ -408,7 +535,7 @@ export default function App() {
   // 1. Auth Loading State
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-[#050811] flex flex-col items-center justify-center text-amber-400 p-4">
+      <div className="min-h-screen  flex flex-col items-center justify-center text-amber-400 p-4">
         <div className="w-12 h-12 border-4 border-amber-500/20 border-t-amber-400 rounded-full animate-spin mb-4" />
         <div className="font-serif-gala text-lg font-bold tracking-widest uppercase">
           Verifying Credentials...
@@ -431,7 +558,7 @@ export default function App() {
 
     if (gateStatus === 'checking' || gateStatus === 'error') {
       return (
-        <div className="min-h-screen bg-[#050811] text-amber-300 flex flex-col items-center justify-center gap-4 p-6">
+        <div className="min-h-screen  text-amber-300 flex flex-col items-center justify-center gap-4 p-6">
           <p>{gateStatus === 'checking'
             ? 'Checking password setup status...'
             : 'Password setup status could not be verified. Please refresh or contact Admin.'}</p>
@@ -445,7 +572,7 @@ export default function App() {
 
     if (gateStatus === 'required') {
       return (
-        <div className="min-h-screen bg-[#050811] text-amber-300 flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="min-h-screen  text-amber-300 flex flex-col items-center justify-center gap-4 p-6 text-center">
           <h2 className="text-xl font-bold">Account Activation Required</h2>
           <p className="text-sm text-slate-300 max-w-md">
             Your account has not completed first-time activation.
@@ -479,27 +606,16 @@ export default function App() {
     );
   }
 
-  // 5. Initializing App State Loading
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#050811] flex flex-col items-center justify-center text-amber-400 p-4">
-        <div className="w-12 h-12 border-4 border-amber-500/20 border-t-amber-400 rounded-full animate-spin mb-4" />
-        <div className="font-serif-gala text-xl font-bold tracking-widest uppercase">
-          Loading Lucky Draw...
-        </div>
-      </div>
-    );
-  }
+  // 5. Show the page immediately. Draw stays locked until status is confirmed.
+  const viewTab = role === 'admin' && currentTab === 'employee' ? 'admin' : currentTab;
 
   return (
-    <div className="min-h-screen bg-[#050811] text-slate-100 flex flex-col relative overflow-x-hidden selection:bg-amber-500 selection:text-slate-950">
-      {/* Background ambient gala lights */}
-      <div className="fixed top-0 left-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="fixed bottom-0 right-1/4 w-96 h-96 bg-rose-600/10 rounded-full blur-[120px] pointer-events-none" />
+    <div className="min-h-screen text-[#f4efe4] flex flex-col relative overflow-x-hidden selection:bg-[#FFCD00] selection:text-[#07080d]">
+      <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col px-4 sm:px-6">
 
       {/* Main Navigation */}
       <Navbar
-        currentTab={currentTab}
+        currentTab={viewTab}
         onSelectTab={setCurrentTab}
         remainingPrizes={state.availableUnitIds.length}
         totalDraws={state.drawRecords.length}
@@ -513,9 +629,11 @@ export default function App() {
 
       {/* Body Content based on Active Tab & Role Protection */}
       <main className="flex-1 pb-16">
-        {currentTab === 'employee' && (
+        {viewTab === 'employee' && role !== 'admin' && (
           <EmployeePage
             state={state}
+            stateConfirmed={stateConfirmed}
+            stateNotice={stateNotice}
             onPerformDraw={handlePerformDraw}
             onOpenCelebration={setCelebrationRecord}
             onRefreshState={fetchState}
@@ -524,12 +642,14 @@ export default function App() {
         )}
 
         {/* Admin Page strictly restricted to Admin role */}
-        {currentTab === 'admin' && role === 'admin' && STAGING_MODE && (
+        {viewTab === 'admin' && role === 'admin' && STAGING_MODE && (
           <AdminPage
             stagingSafeMode={true}
             state={state}
             onSetPrizes={handleSetPrizes}
             onResetDraws={handleResetDraws}
+            onClearData={handleClearData}
+            onDemoDrawNext={handleDemoDrawNext}
             onSeedDemo={handleSeedDemo}
             onUpdateEventName={handleUpdateEventName}
             onRemoveItem={handleRemoveItem}
@@ -537,11 +657,13 @@ export default function App() {
             onRefreshState={fetchState}
           />
         )}
-        {currentTab === 'admin' && role === 'admin' && !STAGING_MODE && (
+        {viewTab === 'admin' && role === 'admin' && !STAGING_MODE && (
           <AdminPage
             state={state}
             onSetPrizes={handleSetPrizes}
             onResetDraws={handleResetDraws}
+            onClearData={handleClearData}
+            onDemoDrawNext={handleDemoDrawNext}
             onSeedDemo={handleSeedDemo}
             onUpdateEventName={handleUpdateEventName}
             onRemoveItem={handleRemoveItem}
@@ -550,14 +672,16 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'stage' && role === 'admin' && STAGING_MODE && (
+        {viewTab === 'stage' && role === 'admin' && STAGING_MODE && (
           <div>
-            <div className="text-amber-200 text-center p-3">Staging Stage Preview â€” awards and resets are disabled pending confirmed RPC integration.</div>
+            <div className="text-amber-200 text-center p-3">
+              Spin writes a stage award. This browser chooses the winning code. Reset stays off. Server-side selection is still required before the event if the result must be auditable.
+            </div>
             {state.topPrizes?.length ? <StageBoard state={state} onRefreshState={fetchState} stagingAwardMode allowStageReset={false} /> :
-              <div className="max-w-3xl mx-auto rounded-xl bg-slate-900 p-8 text-amber-300 text-center">Configure TOP Prizes in Staging before opening the Stage Wheel preview.</div>}
+              <div className="max-w-3xl mx-auto rounded-xl bg-slate-900 p-8 text-amber-300 text-center">Configure TOP Prizes in Staging before opening the Stage Wheel.</div>}
           </div>
         )}
-        {currentTab === 'stage' && role === 'admin' && !STAGING_MODE && (
+        {viewTab === 'stage' && role === 'admin' && !STAGING_MODE && (
           <StageBoard
             state={state}
             onGoToDraw={() => setCurrentTab('employee')}
@@ -576,11 +700,12 @@ export default function App() {
       )}
 
       {/* Footer */}
-      <footer className="border-t border-slate-900 py-6 text-center text-xs text-slate-400">
+      <footer className="py-6 text-center text-xs text-[#f4efe4]/50">
         <p className="flex items-center justify-center gap-1.5">
           <span>Â© 2026 Event Lucky Draw System. All Rights Reserved</span>
         </p>
       </footer>
+      </div>
     </div>
   );
 }
