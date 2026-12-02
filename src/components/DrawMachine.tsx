@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import confetti from 'canvas-confetti';
-import { Sparkles, Gift } from 'lucide-react';
+import gsap from 'gsap';
+import { Gift } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 import { PrizeUnit, DrawRecord } from '../types/draw';
 
@@ -23,6 +24,12 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
   const [displayCode, setDisplayCode] = useState<string>('???-????');
   const [isDecelerating, setIsDecelerating] = useState<boolean>(false);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const reelRef = useRef<HTMLDivElement>(null);
+  const reelTweenRef = useRef<gsap.core.Tween | null>(null);
+  const [reelItems, setReelItems] = useState<string[]>([]);
+  const reduceMotion = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Pool of names to cycle through during rapid shuffle
   const itemNames = samplePrizes.length > 0
@@ -34,7 +41,7 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
     const count = 200;
     const defaults = {
       origin: { y: 0.7 },
-      colors: ['#ffd700', '#f59e0b', '#ef4444', '#10b981', '#6366f1', '#ec4899', '#ffffff'],
+    colors: ['#FFCD00', '#FFE566', '#E0A800', '#F5F7FA', '#3B82F6'],
     };
 
     function fire(particleRatio: number, opts: confetti.Options) {
@@ -105,6 +112,8 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
         clearTimeout(intervalRef.current);
         intervalRef.current = null;
       }
+      reelTweenRef.current?.kill();
+      reelTweenRef.current = null;
 
       setDisplayItem(record.prizeItem);
       setDisplayCode(record.prizeCode);
@@ -135,10 +144,14 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
 
       stepCount++;
       const names = namesRef.current;
-      const randomIdx = Math.floor(Math.random() * names.length);
+      const smoothReel = typeof window.matchMedia === 'function'
+        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-      setDisplayItem(names[randomIdx] || 'LUCKY DRAW');
-      setDisplayCode('LOT-' + Math.floor(1000 + Math.random() * 9000));
+      if (!smoothReel) {
+        const randomIdx = Math.floor(Math.random() * names.length);
+        setDisplayItem(names[randomIdx] || 'LUCKY DRAW');
+        setDisplayCode('LOT-' + Math.floor(1000 + Math.random() * 9000));
+      }
 
       try {
         soundManager.playTick(1 + (stepCount % 5) * 0.1);
@@ -153,9 +166,10 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
         return;
       }
 
-      if (confirmedRecord && stepCount > 25) {
+      if (confirmedRecord && stepCount > 22) {
         setIsDecelerating(true);
-        delay += 35;
+        if (reelTweenRef.current) reelTweenRef.current.timeScale(0.4);
+        delay = Math.min(220, delay + 18);
       }
 
       intervalRef.current = setTimeout(spin, delay);
@@ -168,11 +182,40 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
 
       if (intervalRef.current) clearTimeout(intervalRef.current);
       if (completionTimerRef.current) clearTimeout(completionTimerRef.current);
+      reelTweenRef.current?.kill();
+      reelTweenRef.current = null;
 
       intervalRef.current = null;
       completionTimerRef.current = null;
     };
   }, [isSpinning]);
+
+  useEffect(() => {
+    if (!isSpinning || reduceMotion) return;
+    const names = namesRef.current.length ? namesRef.current : ['LUCKY DRAW'];
+    const items = Array.from({ length: 12 }, (_, index) => names[index % names.length]);
+    setReelItems(items);
+
+    let frame = 0;
+    frame = requestAnimationFrame(() => {
+      const reel = reelRef.current;
+      if (!reel) return;
+      const row = 72;
+      const distance = row * items.length;
+      reelTweenRef.current?.kill();
+      reelTweenRef.current = gsap.fromTo(reel, { y: 0 }, {
+        y: -distance,
+        duration: 1.05,
+        ease: 'none',
+        repeat: -1,
+        modifiers: {
+          y: gsap.utils.unitize((value: number) => gsap.utils.wrap(-distance, 0, value)),
+        },
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [isSpinning, reduceMotion]);
 
   // Watchdog only completes a draw with a confirmed database record.
   useEffect(() => {
@@ -186,58 +229,39 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
   }, [isSpinning, targetRecord]);
 
   return (
-    <div className="relative w-full max-w-md mx-auto my-4">
-      {/* Outer Golden Cabinet Border */}
-      <div className={`relative p-1 rounded-3xl bg-gradient-to-b from-amber-300 via-amber-600 to-yellow-800 shadow-2xl transition-all duration-300 ${
-        isSpinning ? 'gold-border-glow scale-[1.02]' : ''
-      }`}>
-        <div className="relative bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 rounded-[22px] p-6 text-center overflow-hidden border border-amber-500/30">
-          
-          {/* Top Marquee Lamp Bulbs */}
-          <div className="flex justify-between items-center px-4 mb-4 min-h-[22px]">
-            <span className={`w-3 h-3 rounded-full ${isSpinning ? 'bg-amber-400 animate-ping' : 'bg-amber-500/80 shadow-[0_0_8px_#f59e0b]'}`} />
-            {isSpinning && (
-              <span className="text-[11px] font-bold uppercase tracking-widest text-amber-400 flex items-center gap-1.5 animate-pulse">
-                <Sparkles className="w-3.5 h-3.5" />
-                SPINNING...
-                <Sparkles className="w-3.5 h-3.5" />
-              </span>
-            )}
-            <span className={`w-3 h-3 rounded-full ${isSpinning ? 'bg-amber-400 animate-ping' : 'bg-amber-500/80 shadow-[0_0_8px_#f59e0b]'}`} />
+    <div className="draw-stage mx-auto my-2">
+      {isSpinning && !reduceMotion ? (
+        <div className="draw-result relative z-10">
+          <div className="draw-prize-icon" aria-hidden="true">
+            <Gift className="h-5 w-5" />
           </div>
-
-          {/* Central Spinning Reel / Window */}
-          <div className="relative h-44 sm:h-48 rounded-2xl bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 border-2 border-amber-500/40 p-4 flex flex-col items-center justify-center shadow-inner overflow-hidden">
-            {/* Reel top/bottom shadow overlay for 3D cylinder depth */}
-            <div className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-black/90 to-transparent pointer-events-none z-10" />
-            <div className="absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/90 to-transparent pointer-events-none z-10" />
-
-            {/* Glowing neon selector line */}
-            <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-16 border-y border-amber-400/50 bg-amber-500/5 pointer-events-none z-10 flex items-center justify-between px-2">
-              <span className="text-amber-400 text-xs font-bold">▶</span>
-              <span className="text-amber-400 text-xs font-bold">◀</span>
-            </div>
-
-            {/* Dynamic Content */}
-            <div className={`transition-all duration-100 flex flex-col items-center justify-center text-center px-2 z-0 ${
-              isSpinning && !isDecelerating ? 'blur-[1px] scale-95 opacity-90' : 'scale-100 opacity-100'
-            }`}>
-              <div className="mb-2 p-2.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                <Gift className={`w-8 h-8 ${isSpinning ? 'animate-bounce' : ''}`} />
-              </div>
-              
-              <h3 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight line-clamp-2 max-w-full">
-                {displayItem}
-              </h3>
-
-              <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-slate-950 border border-amber-500/30 text-xs font-mono font-bold text-amber-400 tracking-wider">
-                <span>CODE:</span>
-                <span className="text-amber-200">{displayCode}</span>
-              </div>
+          <p className="text-xs font-medium uppercase tracking-[0.22em] text-[#FFCD00]">
+            {isDecelerating ? 'Settling' : 'Drawing'}
+          </p>
+          <div className="draw-reel">
+            <div ref={reelRef}>
+              {reelItems.map((name, index) => (
+                <div key={`${name}-${index}`} className="draw-reel-row">
+                  {name}
+                </div>
+              ))}
             </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div key={`${displayItem}-${displayCode}`} className="draw-result draw-reveal relative z-10">
+          <div className="draw-prize-icon" aria-hidden="true">
+            <Gift className="h-5 w-5" />
+          </div>
+          <p className="text-xs font-medium uppercase tracking-[0.22em] text-[#FFCD00]">
+            Lucky Draw
+          </p>
+          <h3 className="mt-3 text-2xl font-medium leading-snug tracking-tight text-white sm:text-3xl">
+            {displayItem}
+          </h3>
+          <p className="mt-2 text-sm tracking-[0.22em] text-[#FFCD00]">{displayCode}</p>
+        </div>
+      )}
     </div>
   );
 };

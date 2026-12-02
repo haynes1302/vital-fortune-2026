@@ -14,14 +14,17 @@ import {
   Info,
   Tag,
   Sparkles,
-  Plane
+  Plane,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import { AuthorizedUser, UserRole, EmployeeCategory } from '../types/auth';
 import { useAuth } from '../contexts/AuthContext';
 import { adminFetch } from '../utils/adminFetch';
+import { downloadUserImportTemplate, exportAuthorizedUsers, parseAuthorizedUsersFile, type ImportedUserRow } from '../utils/userImport';
 
-export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?: string[] }> = ({
+export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?: Array<string | null | undefined> }> = ({
   stagingSafeMode = false,
   drawnEmails = [],
 }) => {
@@ -29,6 +32,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const [users, setUsers] = useState<
     (AuthorizedUser & {
       setupCodeStatus?: 'not_created' | 'valid' | 'expired' | 'used';
+      setupCode?: string;
     })[]
   >([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +49,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const [setupCodeEmail, setSetupCodeEmail] = useState<string | null>(null);
   const [setupCode, setSetupCode] = useState('');
   const [setupCodeLoading, setSetupCodeLoading] = useState(false);
+  const [importedUsers, setImportedUsers] = useState<ImportedUserRow[]>([]);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [importNotice, setImportNotice] = useState('');
+  const userFileRef = React.useRef<HTMLInputElement>(null);
 
 
   // Load authorized users dynamically from Supabase and server
@@ -66,6 +74,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
+          setupCode: typeof d.setupCode === 'string' ? d.setupCode : undefined,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -182,6 +191,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const totalAdmins = useMemo(() => {
     return users.filter(u => u.role === 'admin').length;
   }, [users]);
+  const participantCount = users.length - totalAdmins;
 
   // Handle Add Authorized User
   const handleAddUser = async (e: React.FormEvent) => {
@@ -266,6 +276,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
+          setupCode: typeof d.setupCode === 'string' ? d.setupCode : undefined,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -274,10 +285,14 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
         setFormSuccess(
           'Employee authorization saved and verified: ' + emailTrimmed
         );
+        setSetupCode('');
+        setSetupCodeEmail(emailTrimmed);
         setNewEmail('');
         setNewRole('employee');
         setNewCategory('regular');
       } catch (err) {
+        setSetupCode('');
+        setSetupCodeEmail(emailTrimmed);
         setFormError(
           'Save may have succeeded, but verification failed. Refresh the ' +
           'user list before attempting another Add. ' +
@@ -323,6 +338,8 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
     ]);
 
     setFormSuccess(`Successfully authorized ${emailTrimmed} (${newCategory.replace('_', ' ').toUpperCase()})!`);
+    setSetupCode('');
+    setSetupCodeEmail(emailTrimmed);
     setNewEmail('');
     setNewRole('employee');
     setNewCategory('regular');
@@ -521,7 +538,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
 
       setUsers(prev => prev.map(u =>
         u.email.trim().toLowerCase() === setupCodeEmail.trim().toLowerCase()
-          ? { ...u, setupCodeStatus: 'valid' as const }
+          ? { ...u, setupCodeStatus: 'valid' as const, setupCode }
           : u
       ));
 
@@ -535,10 +552,90 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
     }
   };
 
+  const handleUserFile = async (file?: File) => {
+    if (!file) return;
+    setImportErrors([]);
+    setImportNotice('');
+    setImportedUsers([]);
+    try {
+      const result = await parseAuthorizedUsersFile(file);
+      const participants = result.rows.filter(row => row.role !== 'admin');
+      const skippedAdmins = result.rows.length - participants.length;
+      setImportErrors(skippedAdmins
+        ? [...result.errors, `${skippedAdmins} admin row${skippedAdmins === 1 ? '' : 's'} skipped. Admin accounts are not imported.`]
+        : result.errors);
+      setImportedUsers(result.errors.length ? [] : participants);
+    } catch (err) {
+      setImportErrors([err instanceof Error ? err.message : 'Could not read the user file.']);
+    }
+  };
+
+  const handleImportUsers = async () => {
+    if (!importedUsers.length || actionLoading) return;
+    setActionLoading(true);
+    setFormError(null);
+    setImportNotice('');
+    const failures: string[] = [];
+    let saved = 0;
+    try {
+      for (const row of importedUsers) {
+        if (row.role === 'admin') {
+          failures.push(`${row.email}: admin accounts are not imported.`);
+          continue;
+        }
+        const existing = users.find(user => user.email.toLowerCase() === row.email);
+        if (existing?.role === 'admin') {
+          failures.push(`${row.email}: this admin account was left unchanged.`);
+          continue;
+        }
+        if (!existing) {
+          const res = await adminFetch('/api/auth/users/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: row.email,
+              role: row.role,
+              employeeCategory: row.employeeCategory,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || data.success !== true) {
+            failures.push(`${row.email}: ${data.error || data.message || 'Authorization was not saved.'}`);
+            if (data.outcomeUnknown) break;
+            continue;
+          }
+        }
+        const codeRes = await adminFetch('/api/admin/set-setup-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: row.email, setupCode: row.setupCode, validDays: 7 }),
+        });
+        const codeData = await codeRes.json().catch(() => ({}));
+        if (!codeRes.ok || codeData.success !== true) {
+          failures.push(`${row.email}: user saved, setup code was not saved (${codeData.error || 'SETUP_CODE_NOT_SAVED'}).`);
+          continue;
+        }
+        saved += 1;
+      }
+      await loadUsers();
+      setImportedUsers([]);
+      if (userFileRef.current) userFileRef.current.value = '';
+      setImportNotice(failures.length
+        ? `${saved} user${saved === 1 ? '' : 's'} imported. ${failures.length} row${failures.length === 1 ? '' : 's'} need attention.`
+        : `${saved} user${saved === 1 ? '' : 's'} imported with setup codes.`);
+      setImportErrors(failures);
+    } catch (err) {
+      setImportErrors([err instanceof Error ? err.message : 'Import stopped. Check the user list before trying again.']);
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
+    <div className="glass-panel p-6 sm:p-8">
       {setupCodeEmail && (
-        <div className="mb-6 p-5 rounded-xl border border-amber-500/30 bg-slate-950">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+          <div className="w-full max-w-md rounded-3xl border border-amber-500/30 bg-slate-950 p-6 shadow-2xl">
           <h4 className="text-amber-300 font-bold mb-3">
             Set One-Time Setup Code
           </h4>
@@ -556,13 +653,15 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
             </label>
 
             <input
-              type="password"
+              type="text"
+              inputMode="numeric"
               value={setupCode}
-              onChange={(e) => setSetupCode(e.target.value)}
+              onChange={(e) => setSetupCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               minLength={6}
               maxLength={6}
               required
               autoComplete="off"
+              autoFocus
               disabled={setupCodeLoading}
               className="w-full p-3 mb-4 rounded-lg bg-slate-900 border border-slate-700 text-white"
               placeholder="Enter employee setup code"
@@ -590,6 +689,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
               </button>
             </div>
           </form>
+          </div>
         </div>
       )}
       {/* Header */}
@@ -613,7 +713,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
             <RefreshCw className="w-4 h-4" />
           </button>
           <span className="text-xs font-mono font-semibold px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-800 text-amber-300">
-            {users.length} Users ({totalAdmins} Admin{totalAdmins !== 1 ? 's' : ''})
+            {participantCount} Users ({totalAdmins} Admin{totalAdmins !== 1 ? 's' : ''} excluded)
           </span>
         </div>
       </div>
@@ -645,6 +745,65 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
       )}
 
       {/* ADD USER FORM */}
+      <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 mb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <div>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+              <Upload className="w-4 h-4 text-amber-400" />
+              <span>Import Authorized Users</span>
+            </h4>
+            <p className="text-[11px] text-slate-500 mt-1">
+              Columns: Authorized Email Address, Role, Participant Category, and Setup Code. Admin rows are skipped.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => exportAuthorizedUsers(users)}
+              className="action-btn border border-slate-800 bg-slate-800 text-slate-200"
+            >
+              <Download className="h-4 w-4" />
+              Export users
+            </button>
+            <button
+              type="button"
+              onClick={downloadUserImportTemplate}
+              className="action-btn border border-slate-800 bg-slate-800 text-slate-200"
+            >
+              <Download className="h-4 w-4" />
+              Download sample
+            </button>
+          </div>
+        </div>
+        <input
+          ref={userFileRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            void handleUserFile(file);
+          }}
+          className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-950"
+        />
+        {importedUsers.length > 0 && (
+          <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <p className="text-xs text-emerald-200">{importedUsers.length} users ready to import.</p>
+            <button
+              type="button"
+              disabled={actionLoading}
+              onClick={() => { void handleImportUsers(); }}
+              className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold disabled:opacity-50"
+            >
+              {actionLoading ? 'Importing...' : 'Import users'}
+            </button>
+          </div>
+        )}
+        {importNotice && <p className="mt-3 text-xs text-emerald-200">{importNotice}</p>}
+        {importErrors.length > 0 && (
+          <p className="mt-3 whitespace-pre-wrap text-xs text-rose-200">{importErrors.join('\n')}</p>
+        )}
+      </div>
+
       <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-5 mb-8">
         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-3 flex items-center gap-2">
           <UserPlus className="w-4 h-4 text-amber-400" />
@@ -740,6 +899,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                   <th className="py-3 px-4">Authorized Email Address</th>
                   <th className="py-3 px-4">Role</th>
                   <th className="py-3 px-4">Participant Category</th>
+                  <th className="py-3 px-4">Setup Code</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
@@ -749,7 +909,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                   const isCurrentAuthUser = currentAuthUser?.email?.toLowerCase() === u.email.toLowerCase();
                   const isOnlyAdmin = u.role === 'admin' && totalAdmins <= 1;
                   const category = u.employeeCategory || 'regular';
-                  const isDrawn = drawnEmails.some(email => email.trim().toLowerCase() === u.email.trim().toLowerCase());
+                  const isDrawn = drawnEmails.some((email) => {
+                    const drawnEmail = email?.trim().toLowerCase();
+                    return Boolean(drawnEmail) && drawnEmail === u.email.trim().toLowerCase();
+                  });
 
                   return (
                     <tr key={u.email} className="hover:bg-slate-800/40 transition-colors">
@@ -799,6 +962,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                         </div>
                       </td>
 
+                      <td className="py-3.5 px-4 font-mono tracking-widest text-amber-200">
+                        {u.passwordSetupCompleted ? 'Used' : u.setupCode || '—'}
+                      </td>
+
                       <td className="py-3.5 px-4">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold ${
                           u.status !== 'active'
@@ -838,6 +1005,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                             u.passwordSetupCompleted === false && (
                               <button
                                 type="button"
+                                disabled={setupCodeLoading}
                                 onClick={() => {
                                   setSetupCodeEmail(u.email);
                                   setSetupCode('');

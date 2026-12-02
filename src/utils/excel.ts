@@ -78,6 +78,25 @@ export function formatCategoryLabel(cat?: string): string {
 /**
  * Normalizes column header names for flexible matching
  */
+export function generatePrizeBaseCode(taken: Set<string>): string {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = new Uint8Array(4);
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    crypto.getRandomValues(bytes);
+    const prefix = Array.from(bytes, value => letters[value % letters.length]).join('');
+    const suffix = crypto.getRandomValues(new Uint32Array(1))[0] % 10000;
+    const code = `${prefix}-${String(suffix).padStart(4, '0')}`;
+    if (!taken.has(code)) {
+      taken.add(code);
+      return code;
+    }
+  }
+  throw new Error('Could not generate a unique prize code.');
+}
+
+/**
+ * Normalizes column header names for flexible matching
+ */
 function findColumnKey(row: Record<string, unknown>, possibleNames: string[]): string | undefined {
   const keys = Object.keys(row);
   for (const name of possibleNames) {
@@ -91,7 +110,7 @@ function findColumnKey(row: Record<string, unknown>, possibleNames: string[]): s
 /**
  * Parses uploaded Excel / CSV file
  */
-export async function parseExcelFile(file: File): Promise<ParseResult> {
+export async function parseExcelFile(file: File, existingCodes: Iterable<string> = []): Promise<ParseResult> {
   const errors: string[] = [];
   const warnings: string[] = [];
   const units: PrizeUnit[] = [];
@@ -118,7 +137,7 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
       return {
         success: false,
         units: [],
-        errors: ['The Excel sheet appears to be empty. Please include headers: Prize Item, Base Code, Category, Quantity.'],
+        errors: ['The Excel sheet appears to be empty. Please include headers: Prize Item, Category, Quantity.'],
         warnings: [],
         totalUnitsCount: 0,
         uniqueItemCount: 0,
@@ -132,10 +151,9 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
     const qtyKey = findColumnKey(sampleRow, ['Quantity', 'Total Qty', 'Qty', 'Count', 'Amount', 'Units']);
     const categoryKey = findColumnKey(sampleRow, ['Category', 'Prize Category', 'Type', 'Prize Type', 'Eligibility', 'Eligible Category']);
 
-    if (!itemKey || !codeKey || !qtyKey) {
+    if (!itemKey || !qtyKey) {
       const missing: string[] = [];
       if (!itemKey) missing.push('"Prize Item"');
-      if (!codeKey) missing.push('"Base Code"');
       if (!qtyKey) missing.push('"Quantity"');
 
       return {
@@ -148,17 +166,18 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
       };
     }
 
-    const seenBaseCodes = new Set<string>();
+    const takenCodes = new Set(
+      Array.from(existingCodes, code => String(code || '').trim().toUpperCase()).filter(Boolean)
+    );
     const seenUnitCodes = new Set<string>();
 
     rawRows.forEach((row, idx) => {
       const rowNum = idx + 2; // 1-indexed, accounting for header
       const itemVal = String(row[itemKey] || '').trim();
-      const codeVal = String(row[codeKey] || '').trim().toUpperCase();
+      const suppliedCode = codeKey ? String(row[codeKey] || '').trim().toUpperCase() : '';
       const rawQty = row[qtyKey];
 
-      // Skip completely empty trailing rows
-      if (!itemVal && !codeVal && (rawQty === '' || rawQty === undefined)) {
+      if (!itemVal && !suppliedCode && (rawQty === '' || rawQty === undefined)) {
         return;
       }
 
@@ -166,9 +185,20 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
         errors.push(`Row ${rowNum}: Missing "Prize Item" name.`);
         return;
       }
+
+      let codeVal = suppliedCode;
       if (!codeVal) {
-        errors.push(`Row ${rowNum}: Missing "Base Code" for "${itemVal}".`);
-        return;
+        try {
+          codeVal = generatePrizeBaseCode(takenCodes);
+          warnings.push(`Row ${rowNum}: Base code generated as ${codeVal} for "${itemVal}".`);
+        } catch {
+          errors.push(`Row ${rowNum}: Could not generate a prize code for "${itemVal}".`);
+          return;
+        }
+      } else if (takenCodes.has(codeVal)) {
+        warnings.push(`Row ${rowNum}: Prize Code "${codeVal}" was already used.`);
+      } else {
+        takenCodes.add(codeVal);
       }
 
       const qty = parseInt(String(rawQty), 10);
@@ -191,11 +221,6 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
       }
 
       const categoryVal: ValidPrizeCategory = catResult.category;
-
-      if (seenBaseCodes.has(codeVal)) {
-        warnings.push(`Row ${rowNum}: Prize Code "${codeVal}" was defined multiple times in the file.`);
-      }
-      seenBaseCodes.add(codeVal);
 
       // Expand units
       for (let u = 1; u <= qty; u++) {
@@ -259,63 +284,21 @@ export async function parseExcelFile(file: File): Promise<ParseResult> {
  */
 export function downloadSampleExcelTemplate() {
   const sampleData = [
-    {
-      'Prize Item': 'Apple MacBook Pro 14" M3',
-      'Base Code': 'MBP-2026',
-      'Category': 'Regular',
-      'Quantity': 1,
-    },
-    {
-      'Prize Item': 'iPhone 16 Pro (256GB)',
-      'Base Code': 'IPH-9921',
-      'Category': 'Regular',
-      'Quantity': 2,
-    },
-    {
-      'Prize Item': 'Sony WH-1000XM5 Noise-Cancelling Headphones',
-      'Base Code': 'SNY-5500',
-      'Category': 'Travel Friendly',
-      'Quantity': 3,
-    },
-    {
-      'Prize Item': 'Dyson Supersonic Nural Hair Dryer',
-      'Base Code': 'DYS-4040',
-      'Category': 'Regular',
-      'Quantity': 2,
-    },
-    {
-      'Prize Item': 'Logitech MX Master 3S Wireless Mouse',
-      'Base Code': 'LOGI-7711',
-      'Category': 'Small Prize',
-      'Quantity': 3,
-    },
-    {
-      'Prize Item': 'Starbucks Festive Tumbler & Coffee Set',
-      'Base Code': 'SBUX-5500',
-      'Category': 'Travel Friendly',
-      'Quantity': 3,
-    },
-    {
-      'Prize Item': 'Universal Travel Adapter 65W GaN Charger',
-      'Base Code': 'TRV-4040',
-      'Category': 'Travel Friendly',
-      'Quantity': 2,
-    },
-    {
-      'Prize Item': 'Pure Gold Lucky Coin (5 Grams)',
-      'Base Code': 'GLD-8888',
-      'Category': 'Small Prize',
-      'Quantity': 1,
-    },
+    { 'Prize Item': 'Apple MacBook Pro 14" M3', 'Category': 'Regular', 'Quantity': 1 },
+    { 'Prize Item': 'iPhone 16 Pro (256GB)', 'Category': 'Regular', 'Quantity': 2 },
+    { 'Prize Item': 'Sony WH-1000XM5 Noise-Cancelling Headphones', 'Category': 'Travel Friendly', 'Quantity': 3 },
+    { 'Prize Item': 'Dyson Supersonic Nural Hair Dryer', 'Category': 'Regular', 'Quantity': 2 },
+    { 'Prize Item': 'Logitech MX Master 3S Wireless Mouse', 'Category': 'Small Prize', 'Quantity': 3 },
+    { 'Prize Item': 'Starbucks Festive Tumbler & Coffee Set', 'Category': 'Travel Friendly', 'Quantity': 3 },
+    { 'Prize Item': 'Universal Travel Adapter 65W GaN Charger', 'Category': 'Travel Friendly', 'Quantity': 2 },
+    { 'Prize Item': 'Pure Gold Lucky Coin (5 Grams)', 'Category': 'Small Prize', 'Quantity': 1 },
   ];
 
   const worksheet = XLSX.utils.json_to_sheet(sampleData);
-  // Auto-fit column widths
   worksheet['!cols'] = [
-    { wch: 45 }, // Prize Item
-    { wch: 18 }, // Base Code
-    { wch: 20 }, // Category
-    { wch: 12 }, // Quantity
+    { wch: 48 },
+    { wch: 20 },
+    { wch: 12 },
   ];
 
   const workbook = XLSX.utils.book_new();

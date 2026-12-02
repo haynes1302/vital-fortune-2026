@@ -55,8 +55,14 @@ export const TermsGate: React.FC<TermsGateProps> = ({
       const data = await res.json().catch(() => null);
 
       if (!res.ok || !data?.success) {
-        const errorDetail = data?.message || data?.error || 'Failed to record Terms & Conditions acceptance in database.';
-        throw new Error(errorDetail);
+        const safeMessages: Record<string, string> = {
+          TERMS_NOT_ACCEPTED: 'Accept the terms before continuing.',
+          DATABASE_REQUEST_FAILED: 'Terms could not be saved. Try again.',
+          TNC_UNCONFIRMED: 'Terms acceptance was not confirmed. Try again.',
+          FORBIDDEN: 'You do not have permission for this action.',
+          UNAUTHORIZED: 'Sign in again before continuing.',
+        };
+        throw new Error(safeMessages[data?.error] || 'Failed to record Terms & Conditions acceptance.');
       }
 
       // 3. Only unlock the application after the API returns success: true AND the authorization state has refreshed
@@ -70,12 +76,8 @@ export const TermsGate: React.FC<TermsGateProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#050811] text-slate-100 flex flex-col justify-center items-center px-4 py-8 sm:py-12 relative overflow-hidden selection:bg-amber-500 selection:text-slate-950">
-      {/* Background ambient gala lights */}
-      <div className="fixed top-1/4 left-1/4 w-96 h-96 bg-amber-500/10 rounded-full blur-[130px] pointer-events-none" />
-      <div className="fixed bottom-1/4 right-1/4 w-96 h-96 bg-rose-600/10 rounded-full blur-[130px] pointer-events-none" />
-
-      <div className="relative w-full max-w-2xl bg-gradient-to-b from-slate-900/95 via-slate-900/95 to-slate-950/95 border border-amber-500/40 rounded-3xl p-5 sm:p-7 shadow-2xl backdrop-blur-xl gold-border-glow flex flex-col max-h-[92vh]">
+    <div className="min-h-screen text-slate-100 flex flex-col justify-center items-center px-4 py-8 sm:py-12 relative overflow-hidden">
+      <div className="glass-panel relative flex w-full max-w-2xl flex-col max-h-[92vh] p-5 sm:p-7">
         
         {/* Header */}
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-800 shrink-0">
