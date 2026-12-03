@@ -467,6 +467,27 @@ if (!STAGING_MODE) {
   loadAuthUsersFromDisk();
 }
 
+function listenOnOpenPort(application: { listen: Function }, port: number, lastPort: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = application.listen(port, '0.0.0.0');
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.close();
+      if (error.code === 'EADDRINUSE' && port < lastPort) {
+        console.log(`Port ${port} is in use. Trying ${port + 1}.`);
+        resolve(listenOnOpenPort(application, port + 1, lastPort));
+        return;
+      }
+      reject(error);
+    };
+    server.once('error', onError);
+    server.once('listening', () => {
+      server.off('error', onError);
+      console.log(`Server listening on port ${port}`);
+      resolve(port);
+    });
+  });
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '10mb' }));
@@ -3678,12 +3699,9 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-    if (process.env.VERCEL !== '1') {
-    const PORT = Number(process.env.PORT) || 3001;
-
-    app.listen(PORT, '0.0.0.0', () => {
-      console.log(`Server listening on port ${PORT}`);
-    });
+  if (process.env.VERCEL !== '1') {
+    const preferred = Number(process.env.PORT) || 3001;
+    await listenOnOpenPort(app, preferred, preferred + 20);
   }
 
   return app;
