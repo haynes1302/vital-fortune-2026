@@ -52,6 +52,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const [importedUsers, setImportedUsers] = useState<ImportedUserRow[]>([]);
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importNotice, setImportNotice] = useState('');
+  const [userDragOver, setUserDragOver] = useState(false);
   const userFileRef = React.useRef<HTMLInputElement>(null);
 
 
@@ -605,6 +606,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
             continue;
           }
         }
+        if (existing?.passwordSetupCompleted || row.setupCode === 'Used') {
+          saved += 1;
+          continue;
+        }
         const codeRes = await adminFetch('/api/admin/set-setup-code', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -753,7 +758,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
               <span>Import Authorized Users</span>
             </h4>
             <p className="text-[11px] text-slate-500 mt-1">
-              Columns: Authorized Email Address, Role, Participant Category, and Setup Code. Admin rows are skipped.
+              Columns: Authorized Email Address, Role, Participant Category, and Setup Code. A used code is exported as Used and can be imported again. Admin rows are skipped.
             </p>
           </div>
           <div className="flex gap-2">
@@ -775,16 +780,47 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
             </button>
           </div>
         </div>
-        <input
-          ref={userFileRef}
-          type="file"
-          accept=".xlsx,.xls,.csv"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            void handleUserFile(file);
+        <div
+          onDragEnter={(event) => {
+            event.preventDefault();
+            setUserDragOver(true);
           }}
-          className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-amber-400 file:px-3 file:py-2 file:text-xs file:font-bold file:text-slate-950"
-        />
+          onDragOver={(event) => {
+            event.preventDefault();
+            setUserDragOver(true);
+          }}
+          onDragLeave={() => setUserDragOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setUserDragOver(false);
+            void handleUserFile(event.dataTransfer.files?.[0]);
+          }}
+          className={`rounded-2xl border-2 border-dashed p-5 text-center transition-colors ${
+            userDragOver
+              ? "border-[#FFCD00] bg-[#FFCD00]/10"
+              : "border-slate-700 bg-slate-950/40"
+          }`}
+        >
+          <input
+            ref={userFileRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              void handleUserFile(file);
+              event.target.value = "";
+            }}
+            className="hidden"
+            id="user-file-input"
+          />
+          <label htmlFor="user-file-input" className="flex cursor-pointer flex-col items-center">
+            <Upload className="mb-2 h-6 w-6 text-[#FFCD00]" />
+            <span className="text-sm font-semibold text-white">
+              Drag a user file here, or click to select
+            </span>
+            <span className="mt-1 text-xs text-slate-400">Excel (.xlsx, .xls) or CSV</span>
+          </label>
+        </div>
         {importedUsers.length > 0 && (
           <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="text-xs text-emerald-200">{importedUsers.length} users ready to import.</p>
@@ -963,7 +999,9 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                       </td>
 
                       <td className="py-3.5 px-4 font-mono tracking-widest text-amber-200">
-                        {u.passwordSetupCompleted ? 'Used' : u.setupCode || '—'}
+                        {u.passwordSetupCompleted || u.setupCodeStatus === 'used'
+                          ? 'Used'
+                          : u.setupCode || '—'}
                       </td>
 
                       <td className="py-3.5 px-4">

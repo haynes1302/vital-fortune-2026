@@ -272,6 +272,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [showResetStageModal, setShowResetStageModal] = useState(false);
   const [showSeedDemoModal, setShowSeedDemoModal] = useState(false);
   const [showManualAddModal, setShowManualAddModal] = useState(false);
+  const [prizeDragOver, setPrizeDragOver] = useState(false);
   const [manualItem, setManualItem] = useState("");
   const [manualBaseCode, setManualBaseCode] = useState("");
   const [manualQuantity, setManualQuantity] = useState(1);
@@ -743,9 +744,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     );
   }, [state.drawRecords, searchQuery]);
 
-  // Handle Excel file drag and drop or selection
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const readPrizeFile = async (file?: File) => {
     if (!file) return;
 
     setIsParsing(true);
@@ -773,6 +772,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }
 
     setParsedPreview(result.units);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    await readPrizeFile(e.target.files?.[0]);
+    e.target.value = "";
   };
 
   // Commit uploaded units to state
@@ -1098,7 +1102,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
 
               {/* Upload Dropzone */}
-              <div className="border-2 border-dashed border-slate-700 hover:border-amber-500/60 rounded-2xl p-6 sm:p-8 text-center bg-slate-950/40 transition-colors">
+              <div
+                onDragEnter={(event) => {
+                  event.preventDefault();
+                  setPrizeDragOver(true);
+                }}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setPrizeDragOver(true);
+                }}
+                onDragLeave={() => setPrizeDragOver(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setPrizeDragOver(false);
+                  void readPrizeFile(event.dataTransfer.files?.[0]);
+                }}
+                className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${
+                  prizeDragOver
+                    ? "border-[#FFCD00] bg-[#FFCD00]/10"
+                    : "border-slate-700 bg-slate-950/40 hover:border-amber-500/60"
+                }`}
+              >
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1115,7 +1139,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <Upload className="w-7 h-7" />
                   </div>
                   <span className="text-sm font-semibold text-white mb-1">
-                    Click to select your spreadsheet
+                    Drag a spreadsheet here, or click to select
                   </span>
                   <span className="text-xs text-slate-400">
                     Excel (.xlsx, .xls) or CSV files up to 10MB

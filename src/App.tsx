@@ -166,7 +166,7 @@ export default function App() {
     fetchState();
     const interval = setInterval(fetchState, 15000);
     return () => clearInterval(interval);
-  }, [fetchState, user?.uid, isAuthorized, role]);
+  }, [fetchState, user?.uid, isAuthorized, role, tncAcceptedAt]);
 
   const handleToggleMute = () => {
     const next = !isMuted;
@@ -184,7 +184,7 @@ export default function App() {
       success: false, error: 'STATE_UNCONFIRMED', message: 'Lucky draw status could not be confirmed. Retry before drawing.'
     };
     const current = stateRef.current;
-    if (current.isEnded || (STAGING_MODE && !current.canAttemptDraw)) return {
+    if (current.isEnded) return {
       success: false, error: 'NO_ELIGIBLE_PRIZES', message: 'Drawing is not currently available.'
     };
     if (drawInFlightRef.current) {
