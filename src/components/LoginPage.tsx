@@ -79,7 +79,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 ? "Too many activation attempts. Please wait 15 minutes before trying again, or contact Admin."
                 : result.error === "ACTIVATION_REQUIRES_RECOVERY"
                   ? "Activation requires Admin assistance. Do not retry."
-                  : "Unable to activate account. Please verify your email and Setup Code, or contact your event administrator.",
+                  : result.error === "INVALID_SETUP_CODE"
+                    ? "That setup code does not match this email. Check the code and try again. Other people can still activate and sign in."
+                    : "Unable to activate account. Please verify your email and Setup Code, or contact your event administrator.",
           );
           return;
         }
