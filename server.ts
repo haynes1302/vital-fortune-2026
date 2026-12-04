@@ -38,18 +38,29 @@ function serviceRoleClient(): SupabaseClient | null {
 }
 
 const STORED_SETUP_CODES = path.join(__dirname, 'data', 'admin-setup-codes.json');
+const SETUP_CODE_BUCKET = 'admin-setup-codes';
+const SETUP_CODE_OBJECT = 'issued-codes.json';
 
-function readStoredSetupCodes(): Record<string, string> {
+function sixDigitCodes(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  const codes: Record<string, string> = {};
+  for (const [email, code] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof code === 'string' && /^[0-9]{6}$/.test(code)) {
+      codes[email.trim().toLowerCase()] = code;
+    }
+  }
+  return codes;
+}
+
+function readLocalSetupCodes(): Record<string, string> {
   try {
-    const parsed = JSON.parse(fs.readFileSync(STORED_SETUP_CODES, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') return {};
-    return parsed as Record<string, string>;
+    return sixDigitCodes(JSON.parse(fs.readFileSync(STORED_SETUP_CODES, 'utf8')));
   } catch {
     return {};
   }
 }
 
-function writeStoredSetupCodes(codes: Record<string, string>) {
+function writeLocalSetupCodes(codes: Record<string, string>) {
   try {
     fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
     fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
@@ -58,10 +69,49 @@ function writeStoredSetupCodes(codes: Record<string, string>) {
   }
 }
 
-function rememberSetupCode(email: string, code: string) {
-  const codes = readStoredSetupCodes();
+async function ensureSetupCodeBucket(db: SupabaseClient) {
+  const existing = await db.storage.getBucket(SETUP_CODE_BUCKET);
+  if (!existing.error) return;
+  const created = await db.storage.createBucket(SETUP_CODE_BUCKET, { public: false });
+  if (created.error && !/already exists/i.test(created.error.message)) {
+    throw created.error;
+  }
+}
+
+async function readStoredSetupCodes(db?: SupabaseClient | null): Promise<Record<string, string>> {
+  const local = readLocalSetupCodes();
+  if (!db) return local;
+  try {
+    await ensureSetupCodeBucket(db);
+    const file = await db.storage.from(SETUP_CODE_BUCKET).download(SETUP_CODE_OBJECT);
+    if (file.error || !file.data) return local;
+    return { ...local, ...sixDigitCodes(JSON.parse(await file.data.text())) };
+  } catch (err) {
+    console.error('Could not read stored setup codes', err);
+    return local;
+  }
+}
+
+async function writeStoredSetupCodes(db: SupabaseClient | null, codes: Record<string, string>) {
+  writeLocalSetupCodes(codes);
+  if (!db) return;
+  try {
+    await ensureSetupCodeBucket(db);
+    const uploaded = await db.storage.from(SETUP_CODE_BUCKET).upload(
+      SETUP_CODE_OBJECT,
+      JSON.stringify(codes),
+      { upsert: true, contentType: 'application/json' },
+    );
+    if (uploaded.error) console.error('Could not store setup code', uploaded.error.message);
+  } catch (err) {
+    console.error('Could not store setup code', err);
+  }
+}
+
+async function rememberSetupCode(db: SupabaseClient, email: string, code: string) {
+  const codes = await readStoredSetupCodes(db);
   codes[email.trim().toLowerCase()] = code;
-  writeStoredSetupCodes(codes);
+  await writeStoredSetupCodes(db, codes);
 }
 
 async function hashSetupCode(code: string): Promise<string> {
@@ -210,7 +260,7 @@ async function clearPrizeUnits(db: SupabaseClient) {
 async function clearAuthorizedUsers(client: SupabaseClient, db: SupabaseClient) {
   const people = await db.from('authorized_users').select('email,auth_user_id,role');
   if (people.error || !people.data) return { ok: false as const, error: 'USER_LIST_UNCONFIRMED' };
-  const storedCodes = readStoredSetupCodes();
+  const storedCodes = await readStoredSetupCodes(db);
   let deletedUsers = 0;
   let keptAdmins = 0;
   for (const person of people.data) {
@@ -237,7 +287,7 @@ async function clearAuthorizedUsers(client: SupabaseClient, db: SupabaseClient) 
       await db.auth.admin.deleteUser(String(person.auth_user_id));
     }
   }
-  writeStoredSetupCodes(storedCodes);
+  await writeStoredSetupCodes(db, storedCodes);
   return { ok: true as const, deletedUsers, keptAdmins };
 }
 
@@ -1889,7 +1939,7 @@ async function startServer() {
           });
         }
 
-        rememberSetupCode(email, code);
+        await rememberSetupCode(adminClient, email, code);
         return res.json({
           success: true,
           email,
@@ -1912,6 +1962,7 @@ async function startServer() {
         if (error) return dbFailure(error);
 
         const setupStatuses = new Map<string, string>();
+        let visibleSetupCodes: Record<string, string> = {};
 
         if (admin) {
           const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -1933,7 +1984,7 @@ async function startServer() {
           if (codesError) return dbFailure(codesError);
 
           const now = Date.now();
-          const storedCodes = readStoredSetupCodes();
+          const storedCodes = await readStoredSetupCodes(adminClient);
 
           for (const code of Array.isArray(codes) ? codes : []) {
             if (!code || typeof code.email !== 'string') continue;
@@ -1953,9 +2004,9 @@ async function startServer() {
               setupStatuses.set(email, 'valid');
             }
           }
+          visibleSetupCodes = storedCodes;
         }
 
-        const visibleSetupCodes = admin ? readStoredSetupCodes() : {};
         return res.json({
           success: true,
           data: (data || []).map((u: any) => {
