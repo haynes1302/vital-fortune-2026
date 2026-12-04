@@ -58,17 +58,18 @@ export async function parseAuthorizedUsersFile(file: File): Promise<{ rows: Impo
   if (!roleKey) missing.push('"Role"');
   if (!categoryKey) missing.push('"Participant Category"');
   if (!codeKey) missing.push('"Setup Code"');
-  if (missing.length) {
+  if (missing.length || !emailKey || !roleKey || !categoryKey || !codeKey) {
     return { rows: [], errors: [`Missing required columns: ${missing.join(', ')}.`] };
   }
+  const columns = { emailKey, roleKey, categoryKey, codeKey };
 
   const seen = new Set<string>();
   rawRows.forEach((row, index) => {
     const rowNum = index + 2;
-    const email = String(row[emailKey] || '').trim().toLowerCase();
-    const roleText = String(row[roleKey] || '').trim();
-    const categoryText = String(row[categoryKey] || '').trim();
-    const rawCode = row[codeKey];
+    const email = String(row[columns.emailKey] || '').trim().toLowerCase();
+    const roleText = String(row[columns.roleKey] || '').trim();
+    const categoryText = String(row[columns.categoryKey] || '').trim();
+    const rawCode = row[columns.codeKey];
     const setupCode = typeof rawCode === 'number'
       ? String(Math.trunc(rawCode)).padStart(6, '0')
       : String(rawCode || '').trim();
