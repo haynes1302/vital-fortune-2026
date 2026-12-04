@@ -1,6 +1,5 @@
 import { executePrizeImportWorkflow } from './src/utils/prizeImportWorkflow.js';
 import express, { Request, Response, NextFunction } from 'express';
-import { rateLimit } from 'express-rate-limit';
 
 import path from 'path';
 import fs from 'fs';
@@ -507,17 +506,6 @@ async function startServer() {
     next();
   });
 
-  // Rate limit first-time employee account activation.
-  const activationLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    limit: 10,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    message: {
-      success: false,
-      error: 'TOO_MANY_ACTIVATION_REQUESTS'
-    }
-  });
   async function verifySetupCode(
     submittedCode: string,
     storedHash: string
@@ -547,7 +535,7 @@ async function startServer() {
   }
   // Employee first-time activation.
   // Disabled by default until end-to-end testing is complete.
-  app.post('/api/auth/activate-account', activationLimiter, async (req: Request, res: Response) => {
+  app.post('/api/auth/activate-account', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
 
     if (!STAGING_MODE || process.env.ENABLE_EMPLOYEE_ACTIVATION !== 'true') {
@@ -632,6 +620,13 @@ async function startServer() {
         setupCode,
         codeRecord.code_hash
       );
+
+      if (!codeValid) {
+        return res.status(400).json({
+          success: false,
+          error: 'INVALID_SETUP_CODE'
+        });
+      }
 
       const requestId = crypto.randomUUID();
 
