@@ -51,8 +51,12 @@ function readStoredSetupCodes(): Record<string, string> {
 }
 
 function writeStoredSetupCodes(codes: Record<string, string>) {
-  fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
-  fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
+  try {
+    fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
+    fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
+  } catch (err) {
+    console.error('Could not store setup code locally', err);
+  }
 }
 
 function rememberSetupCode(email: string, code: string) {
@@ -1815,6 +1819,7 @@ async function startServer() {
         return res.json(data);
       }
       if (req.method === 'POST' && endpoint === '/admin/set-setup-code') {
+        try {
         const email = String(req.body?.email || '').trim().toLowerCase();
         const code = req.body?.setupCode;
         const validDays = req.body?.validDays ?? 7;
@@ -1896,6 +1901,14 @@ async function startServer() {
           setupCode: code,
           expiresAt
         });
+        } catch (err) {
+          console.error('Setup code save failed', err);
+          return res.status(503).json({
+            success: false,
+            error: 'SETUP_CODE_SAVE_FAILED',
+            message: 'The setup code could not be saved. Confirm the employee is active and has not finished password setup, then try again.',
+          });
+        }
       }
       if (req.method === 'GET' && endpoint === '/auth/users') {
         const { data, error } = await client.from('authorized_users')
@@ -1928,8 +1941,9 @@ async function startServer() {
           const storedCodes = readStoredSetupCodes();
           let removedUsedCode = false;
 
-          for (const code of codes || []) {
-            const email = String(code.email).trim().toLowerCase();
+          for (const code of Array.isArray(codes) ? codes : []) {
+            if (!code || typeof code.email !== 'string') continue;
+            const email = code.email.trim().toLowerCase();
             const status = code.used_at
               ? 'used'
               : !code.expires_at ||
@@ -2962,6 +2976,7 @@ async function startServer() {
 
   // Admin: Upload/Set new prizes from Excel via Supabase RPC import_prize_inventory_v1
   app.post('/api/admin/set-prizes', async (req: Request, res: Response) => {
+    try {
     const { prizes, eventName, append } = req.body;
 
     // Requirement 6 & 7: The existing RPC supports append-only imports.
@@ -3007,8 +3022,9 @@ async function startServer() {
     for (let i = 0; i < prizes.length; i++) {
       const p = prizes[i];
       const itemName = String(p.item || p.item_name || '').trim();
+      const suppliedCode = typeof p.code === 'string' ? p.code : '';
       const rawBaseCode = String(
-        p.baseCode || p.base_code || (p.code ? p.code.replace(/-\d+$/, '') : '')
+        p.baseCode || p.base_code || suppliedCode.replace(/-\d+$/, '')
       ).trim().toUpperCase();
 
       if (!itemName) {
@@ -3180,6 +3196,16 @@ async function startServer() {
       result: workflow.result,
       message: 'Prize inventory imported successfully into Supabase.',
     });
+    } catch (err) {
+      console.error('Prize import failed', err);
+      if (!res.headersSent) {
+        return res.status(500).json({
+          success: false,
+          error: 'PRIZE_IMPORT_FAILED',
+          message: 'The prize import could not be completed. Check the prize file and try again.',
+        });
+      }
+    }
 
   });
 
