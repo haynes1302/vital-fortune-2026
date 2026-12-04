@@ -68,7 +68,10 @@ export async function parseAuthorizedUsersFile(file: File): Promise<{ rows: Impo
     const email = String(row[emailKey] || '').trim().toLowerCase();
     const roleText = String(row[roleKey] || '').trim();
     const categoryText = String(row[categoryKey] || '').trim();
-    const setupCode = String(row[codeKey] || '').trim();
+    const rawCode = row[codeKey];
+    const setupCode = typeof rawCode === 'number'
+      ? String(Math.trunc(rawCode)).padStart(6, '0')
+      : String(rawCode || '').trim();
     if (!email && !roleText && !categoryText && !setupCode) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       errors.push(`Row ${rowNum}: Enter a valid email address.`);
@@ -84,8 +87,9 @@ export async function parseAuthorizedUsersFile(file: File): Promise<{ rows: Impo
       errors.push(`Row ${rowNum}: Participant Category must be Regular, New Joiner, or Overseas.`);
       return;
     }
-    if (!/^[0-9]{6}$/.test(setupCode)) {
-      errors.push(`Row ${rowNum}: Setup Code must be exactly 6 digits.`);
+    const codeAlreadyUsed = setupCode.toLowerCase() === 'used';
+    if (!codeAlreadyUsed && !/^[0-9]{6}$/.test(setupCode)) {
+      errors.push(`Row ${rowNum}: Setup Code must be exactly 6 digits, or Used when the code was already used.`);
       return;
     }
     if (seen.has(email)) {
@@ -93,7 +97,13 @@ export async function parseAuthorizedUsersFile(file: File): Promise<{ rows: Impo
       return;
     }
     seen.add(email);
-    rows.push({ rowNum, email, role, employeeCategory, setupCode });
+    rows.push({
+      rowNum,
+      email,
+      role,
+      employeeCategory,
+      setupCode: codeAlreadyUsed ? 'Used' : setupCode,
+    });
   });
 
   if (!rows.length && !errors.length) errors.push('No user rows found.');
@@ -126,16 +136,30 @@ export function exportAuthorizedUsers(users: Array<{
   role: UserRole;
   employeeCategory?: EmployeeCategory;
   setupCode?: string;
+  passwordSetupCompleted?: boolean;
+  setupCodeStatus?: string;
 }>) {
   const rows = users
     .filter(user => user.role !== 'admin')
-    .map(user => ({
-      'Authorized Email Address': user.email,
-      'Role': 'Participant',
-      'Participant Category': categoryLabel(user.employeeCategory),
-      'Setup Code': user.setupCode || '',
-    }));
+    .map(user => {
+      const codeUsed = user.passwordSetupCompleted === true || user.setupCodeStatus === 'used';
+      return {
+        'Authorized Email Address': user.email,
+        'Role': 'Participant',
+        'Participant Category': categoryLabel(user.employeeCategory),
+        'Setup Code': codeUsed ? 'Used' : (user.setupCode || ''),
+      };
+    });
   const worksheet = XLSX.utils.json_to_sheet(rows);
+  const range = XLSX.utils.decode_range(worksheet['!ref'] || 'A1');
+  for (let rowIndex = 1; rowIndex <= range.e.r; rowIndex += 1) {
+    const address = XLSX.utils.encode_cell({ r: rowIndex, c: 3 });
+    const cell = worksheet[address];
+    if (!cell || cell.v === '') continue;
+    cell.t = 's';
+    cell.v = String(cell.v);
+    cell.z = '@';
+  }
   worksheet['!cols'] = [{ wch: 36 }, { wch: 16 }, { wch: 24 }, { wch: 14 }];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, 'Authorized_Users');

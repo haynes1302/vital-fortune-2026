@@ -857,8 +857,8 @@ async function startServer() {
           const result: LuckyDrawState & {canAttemptDraw:boolean;participantStateLoaded:boolean} = {
             eventName: String(d.eventName || 'Lucky Draw 2026'), prizes: [], availableUnitIds: [],
             drawRecords: record ? [record] : [],
-            isEnded: Boolean(d.isEnded), lastUpdated: new Date().toISOString(),
-            canAttemptDraw: Boolean(d.canAttemptDraw) && !d.alreadyDrawn,
+            isEnded: d.isEnded === true, lastUpdated: new Date().toISOString(),
+            canAttemptDraw: d.canAttemptDraw === true && d.alreadyDrawn !== true,
             participantStateLoaded: true,
           };
           return res.json({ success: true, data: result });
@@ -1939,7 +1939,6 @@ async function startServer() {
 
           const now = Date.now();
           const storedCodes = readStoredSetupCodes();
-          let removedUsedCode = false;
 
           for (const code of Array.isArray(codes) ? codes : []) {
             if (!code || typeof code.email !== 'string') continue;
@@ -1952,12 +1951,7 @@ async function startServer() {
                 : 'valid';
 
             setupStatuses.set(email, status);
-            if (status === 'used' && storedCodes[email]) {
-              delete storedCodes[email];
-              removedUsedCode = true;
-            }
           }
-          if (removedUsedCode) writeStoredSetupCodes(storedCodes);
 
           for (const [email, storedCode] of Object.entries(storedCodes)) {
             if (!setupStatuses.has(email) && /^[0-9]{6}$/.test(storedCode)) {
@@ -1977,7 +1971,7 @@ async function startServer() {
             const storedCode = visibleSetupCodes[emailKey];
             const visibleCode = admin &&
               !u.password_setup_completed &&
-              (setupCodeStatus === 'valid' || setupCodeStatus === 'expired') &&
+              setupCodeStatus !== 'used' &&
               /^[0-9]{6}$/.test(storedCode || '')
               ? storedCode
               : undefined;
