@@ -51,8 +51,12 @@ function readStoredSetupCodes(): Record<string, string> {
 }
 
 function writeStoredSetupCodes(codes: Record<string, string>) {
-  fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
-  fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
+  try {
+    fs.mkdirSync(path.dirname(STORED_SETUP_CODES), { recursive: true });
+    fs.writeFileSync(STORED_SETUP_CODES, JSON.stringify(codes));
+  } catch (err) {
+    console.error('Could not store setup code locally', err);
+  }
 }
 
 function rememberSetupCode(email: string, code: string) {
@@ -465,6 +469,27 @@ if (!STAGING_MODE) {
   loadSettingsFromDisk();
   loadStateFromDisk();
   loadAuthUsersFromDisk();
+}
+
+function listenOnOpenPort(application: { listen: Function }, port: number, lastPort: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = application.listen(port, '0.0.0.0');
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.close();
+      if (error.code === 'EADDRINUSE' && port < lastPort) {
+        console.log(`Port ${port} is in use. Trying ${port + 1}.`);
+        resolve(listenOnOpenPort(application, port + 1, lastPort));
+        return;
+      }
+      reject(error);
+    };
+    server.once('error', onError);
+    server.once('listening', () => {
+      server.off('error', onError);
+      console.log(`Server listening on port ${port}`);
+      resolve(port);
+    });
+  });
 }
 
 async function startServer() {
@@ -1794,6 +1819,7 @@ async function startServer() {
         return res.json(data);
       }
       if (req.method === 'POST' && endpoint === '/admin/set-setup-code') {
+        try {
         const email = String(req.body?.email || '').trim().toLowerCase();
         const code = req.body?.setupCode;
         const validDays = req.body?.validDays ?? 7;
@@ -1875,6 +1901,14 @@ async function startServer() {
           setupCode: code,
           expiresAt
         });
+        } catch (err) {
+          console.error('Setup code save failed', err);
+          return res.status(503).json({
+            success: false,
+            error: 'SETUP_CODE_SAVE_FAILED',
+            message: 'The setup code could not be saved. Confirm the employee is active and has not finished password setup, then try again.',
+          });
+        }
       }
       if (req.method === 'GET' && endpoint === '/auth/users') {
         const { data, error } = await client.from('authorized_users')
@@ -1907,8 +1941,9 @@ async function startServer() {
           const storedCodes = readStoredSetupCodes();
           let removedUsedCode = false;
 
-          for (const code of codes || []) {
-            const email = String(code.email).trim().toLowerCase();
+          for (const code of Array.isArray(codes) ? codes : []) {
+            if (!code || typeof code.email !== 'string') continue;
+            const email = code.email.trim().toLowerCase();
             const status = code.used_at
               ? 'used'
               : !code.expires_at ||
@@ -2941,6 +2976,7 @@ async function startServer() {
 
   // Admin: Upload/Set new prizes from Excel via Supabase RPC import_prize_inventory_v1
   app.post('/api/admin/set-prizes', async (req: Request, res: Response) => {
+    try {
     const { prizes, eventName, append } = req.body;
 
     // Requirement 6 & 7: The existing RPC supports append-only imports.
@@ -2986,8 +3022,9 @@ async function startServer() {
     for (let i = 0; i < prizes.length; i++) {
       const p = prizes[i];
       const itemName = String(p.item || p.item_name || '').trim();
+      const suppliedCode = typeof p.code === 'string' ? p.code : '';
       const rawBaseCode = String(
-        p.baseCode || p.base_code || (p.code ? p.code.replace(/-\d+$/, '') : '')
+        p.baseCode || p.base_code || suppliedCode.replace(/-\d+$/, '')
       ).trim().toUpperCase();
 
       if (!itemName) {
@@ -3159,6 +3196,16 @@ async function startServer() {
       result: workflow.result,
       message: 'Prize inventory imported successfully into Supabase.',
     });
+    } catch (err) {
+      console.error('Prize import failed', err);
+      if (!res.headersSent) {
+        return res.status(500).json({
+          success: false,
+          error: 'PRIZE_IMPORT_FAILED',
+          message: 'The prize import could not be completed. Check the prize file and try again.',
+        });
+      }
+    }
 
   });
 
@@ -3678,12 +3725,9 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
-    if (process.env.VERCEL !== '1') {
-    const PORT = Number(process.env.PORT) || 3001;
-
-    app.listen(PORT, '0.0.0.0', () => {
-      console.log(`Server listening on port ${PORT}`);
-    });
+  if (process.env.VERCEL !== '1') {
+    const preferred = Number(process.env.PORT) || 3001;
+    await listenOnOpenPort(app, preferred, preferred + 20);
   }
 
   return app;

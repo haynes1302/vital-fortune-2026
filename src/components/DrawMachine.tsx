@@ -101,8 +101,9 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
     setIsDecelerating(false);
 
     let stepCount = 0;
-    let delay = 60;
     let cancelled = false;
+    let recordSeenAt = 0;
+    const spinStartedAt = Date.now();
 
     const finish = (record: DrawRecord) => {
       if (cancelled || completedRef.current) return;
@@ -128,13 +129,13 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
 
       completionTimerRef.current = setTimeout(() => {
         if (!cancelled) callbackRef.current(record);
-      }, 900);
+      }, 280);
     };
 
     finishRef.current = finish;
 
     try {
-      soundManager.playTension(3.5);
+      soundManager.playTension(1.2);
     } catch {
       // Audio failure must not block animation.
     }
@@ -153,29 +154,34 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
         setDisplayCode('LOT-' + Math.floor(1000 + Math.random() * 9000));
       }
 
-      try {
-        soundManager.playTick(1 + (stepCount % 5) * 0.1);
-      } catch {
-        // Audio failure must not stop animation.
+      if (stepCount % 3 === 0) {
+        try {
+          soundManager.playTick(1 + (stepCount % 5) * 0.1);
+        } catch {
+          // Audio failure must not stop animation.
+        }
       }
 
       const confirmedRecord = targetRef.current;
+      const now = Date.now();
+      if (confirmedRecord && recordSeenAt === 0) recordSeenAt = now;
+      const spunLongEnough = now - spinStartedAt >= 700;
+      const settled = recordSeenAt > 0 && now - recordSeenAt >= 280;
 
-      if (confirmedRecord && stepCount > 38) {
+      if (confirmedRecord && spunLongEnough && settled) {
         finish(confirmedRecord);
         return;
       }
 
-      if (confirmedRecord && stepCount > 22) {
+      if (confirmedRecord) {
         setIsDecelerating(true);
-        if (reelTweenRef.current) reelTweenRef.current.timeScale(0.4);
-        delay = Math.min(220, delay + 18);
+        if (reelTweenRef.current) reelTweenRef.current.timeScale(0.55);
       }
 
-      intervalRef.current = setTimeout(spin, delay);
+      intervalRef.current = setTimeout(spin, confirmedRecord ? 50 : 32);
     };
 
-    intervalRef.current = setTimeout(spin, delay);
+    intervalRef.current = setTimeout(spin, 0);
 
     return () => {
       cancelled = true;
@@ -205,7 +211,7 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
       reelTweenRef.current?.kill();
       reelTweenRef.current = gsap.fromTo(reel, { y: 0 }, {
         y: -distance,
-        duration: 1.05,
+        duration: 0.72,
         ease: 'none',
         repeat: -1,
         modifiers: {
@@ -240,7 +246,7 @@ export const DrawMachine: React.FC<DrawMachineProps> = ({
           </p>
           <div className="draw-reel">
             <div ref={reelRef}>
-              {reelItems.map((name, index) => (
+              {(reelItems.length > 0 ? reelItems : itemNames).map((name, index) => (
                 <div key={`${name}-${index}`} className="draw-reel-row">
                   {name}
                 </div>
