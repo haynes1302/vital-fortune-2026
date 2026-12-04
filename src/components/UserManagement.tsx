@@ -24,6 +24,30 @@ import { useAuth } from '../contexts/AuthContext';
 import { adminFetch } from '../utils/adminFetch';
 import { downloadUserImportTemplate, exportAuthorizedUsers, parseAuthorizedUsersFile, type ImportedUserRow } from '../utils/userImport';
 
+const ISSUED_SETUP_CODES_KEY = 'vf-issued-setup-codes';
+
+function readIssuedSetupCodes(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(ISSUED_SETUP_CODES_KEY) || '{}');
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function rememberIssuedSetupCode(email: string, code: string) {
+  const codes = readIssuedSetupCodes();
+  codes[email.trim().toLowerCase()] = code;
+  sessionStorage.setItem(ISSUED_SETUP_CODES_KEY, JSON.stringify(codes));
+}
+
+function shownSetupCode(email: string, fromServer?: string) {
+  if (typeof fromServer === 'string' && /^[0-9]{6}$/.test(fromServer)) return fromServer;
+  const saved = readIssuedSetupCodes()[email.trim().toLowerCase()];
+  return typeof saved === 'string' && /^[0-9]{6}$/.test(saved) ? saved : undefined;
+}
+
 export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?: Array<string | null | undefined> }> = ({
   stagingSafeMode = false,
   drawnEmails = [],
@@ -75,7 +99,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
-          setupCode: typeof d.setupCode === 'string' ? d.setupCode : undefined,
+          setupCode: shownSetupCode(String(d.email), d.setupCode),
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -277,7 +301,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           employeeCategory: d.employeeCategory || 'regular',
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
-          setupCode: typeof d.setupCode === 'string' ? d.setupCode : undefined,
+          setupCode: shownSetupCode(String(d.email), d.setupCode),
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -542,6 +566,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           ? { ...u, setupCodeStatus: 'valid' as const, setupCode }
           : u
       ));
+      rememberIssuedSetupCode(setupCodeEmail, setupCode);
 
       setFormSuccess(`Setup Code successfully configured for ${setupCodeEmail}.`);
       setSetupCode('');
