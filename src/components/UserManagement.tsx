@@ -17,6 +17,7 @@ import {
   Plane,
   Upload,
   Download,
+  KeyRound,
 } from 'lucide-react';
 import { supabase } from '../supabase';
 import { AuthorizedUser, UserRole, EmployeeCategory } from '../types/auth';
@@ -48,6 +49,13 @@ function shownSetupCode(email: string, fromServer?: string) {
   return typeof saved === 'string' && /^[0-9]{6}$/.test(saved) ? saved : undefined;
 }
 
+function generateResetPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('');
+}
+
 export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?: Array<string | null | undefined> }> = ({
   stagingSafeMode = false,
   drawnEmails = [],
@@ -57,6 +65,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
     (AuthorizedUser & {
       setupCodeStatus?: 'not_created' | 'valid' | 'expired' | 'used';
       setupCode?: string;
+      setupPassword?: string;
     })[]
   >([]);
   const [loading, setLoading] = useState(true);
@@ -73,6 +82,10 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
   const [setupCodeEmail, setSetupCodeEmail] = useState<string | null>(null);
   const [setupCode, setSetupCode] = useState('');
   const [setupCodeLoading, setSetupCodeLoading] = useState(false);
+  const [resetPasswordEmail, setResetPasswordEmail] = useState<string | null>(null);
+  const [resetPassword, setResetPassword] = useState('');
+  const [resetPasswordGenerated, setResetPasswordGenerated] = useState(false);
+  const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
   const [importedUsers, setImportedUsers] = useState<ImportedUserRow[]>([]);
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importNotice, setImportNotice] = useState('');
@@ -100,6 +113,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
           setupCode: shownSetupCode(String(d.email), d.setupCode),
+          setupPassword: typeof d.setupPassword === 'string' ? d.setupPassword : undefined,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -302,6 +316,7 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
           passwordSetupCompleted: d.passwordSetupCompleted,
           setupCodeStatus: d.setupCodeStatus,
           setupCode: shownSetupCode(String(d.email), d.setupCode),
+          setupPassword: typeof d.setupPassword === 'string' ? d.setupPassword : undefined,
           status: d.status || 'active',
           addedAt: d.addedAt,
           updatedAt: d.updatedAt,
@@ -578,6 +593,42 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
     }
   };
 
+  const handleResetPassword = async () => {
+    if (!resetPasswordEmail || resetPasswordLoading) return;
+    if (resetPassword.length < 8 || resetPassword.length > 12) {
+      setFormError('Password must contain 8 to 12 characters.');
+      return;
+    }
+    setResetPasswordLoading(true);
+    setFormError(null);
+    setFormSuccess(null);
+    try {
+      const res = await adminFetch('/api/admin/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: resetPasswordEmail, password: resetPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success !== true) {
+        throw new Error(data.message || data.error || 'Password was not updated.');
+      }
+      const email = resetPasswordEmail.trim().toLowerCase();
+      const savedPassword = resetPassword;
+      setUsers(prev => prev.map(user =>
+        user.email.trim().toLowerCase() === email
+          ? { ...user, passwordSetupCompleted: true, setupCodeStatus: 'used' as const, setupPassword: savedPassword }
+          : user
+      ));
+      setFormSuccess(`Password updated for ${resetPasswordEmail}. They can sign in with it now.`);
+      setResetPassword('');
+      setResetPasswordEmail(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Password was not updated.');
+    } finally {
+      setResetPasswordLoading(false);
+    }
+  };
+
   const handleUserFile = async (file?: File) => {
     if (!file) return;
     setImportErrors([]);
@@ -719,6 +770,71 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
               </button>
             </div>
           </form>
+          </div>
+        </div>
+      )}
+
+      {resetPasswordEmail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-amber-500/30 bg-slate-950 p-6 shadow-2xl">
+            <h4 className="mb-3 font-bold text-amber-300">Reset Password</h4>
+            <p className="mb-3 text-sm text-slate-400">Employee: {resetPasswordEmail}</p>
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              void handleResetPassword();
+            }}>
+              <label className="mb-2 block text-xs text-slate-300">{resetPasswordGenerated ? 'Regenerated password' : 'First setup password'}</label>
+              <input
+                type="text"
+                value={resetPassword}
+                onChange={(event) => setResetPassword(event.target.value.slice(0, 12))}
+                minLength={8}
+                maxLength={12}
+                required
+                autoComplete="off"
+                autoFocus
+                disabled={resetPasswordLoading}
+                className="mb-3 w-full rounded-lg border border-slate-700 bg-slate-900 p-3 font-mono text-lg tracking-widest text-[#FFCD00]"
+                placeholder="No first setup password saved"
+              />
+              <p className="mb-3 text-sm text-white">{resetPasswordGenerated ? 'Regenerated password' : 'First setup password'}: <span className="font-mono tracking-widest text-[#FFCD00]">{resetPassword || '—'}</span></p>
+              {!resetPassword && (
+                <p className="mb-3 text-xs text-slate-400">This account was set up before its password was kept. Generate a new password or type one to save.</p>
+              )}
+              {formError && <p className="mb-3 text-xs text-rose-200">{formError}</p>}
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  disabled={resetPasswordLoading}
+                  onClick={() => {
+                    setResetPassword(generateResetPassword());
+                    setResetPasswordGenerated(true);
+                  }}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-white"
+                >
+                  {resetPasswordGenerated ? 'Regenerate' : 'Generate'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetPasswordLoading}
+                  className="rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950 disabled:opacity-50"
+                >
+                  {resetPasswordLoading ? 'Saving...' : 'Save password'}
+                </button>
+                <button
+                  type="button"
+                  disabled={resetPasswordLoading}
+                  onClick={() => {
+                    setResetPasswordEmail(null);
+                    setResetPassword('');
+                    setResetPasswordGenerated(false);
+                  }}
+                  className="rounded-lg bg-slate-800 px-4 py-2 text-white"
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1060,6 +1176,23 @@ export const UserManagement: React.FC<{ stagingSafeMode?: boolean; drawnEmails?:
                             }`}
                           >
                             <span>Set as {u.role === 'admin' ? 'Participant' : 'Admin'}</span>
+                            </button>
+
+                          <button
+                            type="button"
+                            disabled={resetPasswordLoading || u.status !== 'active'}
+                            onClick={() => {
+                              setResetPasswordEmail(u.email);
+                              setResetPassword(u.setupPassword || '');
+                              setResetPasswordGenerated(false);
+                              setFormError(null);
+                            }}
+                            className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 transition-colors disabled:opacity-40"
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              <KeyRound className="h-3.5 w-3.5" />
+                              Reset password
+                            </span>
                           </button>
 
                           {stagingSafeMode &&

@@ -114,6 +114,83 @@ async function rememberSetupCode(db: SupabaseClient, email: string, code: string
   await writeStoredSetupCodes(db, codes);
 }
 
+const STORED_SETUP_PASSWORDS = path.join(__dirname, 'data', 'admin-setup-passwords.json');
+const SETUP_PASSWORD_OBJECT = 'setup-passwords.json';
+
+function setupPasswords(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {};
+  const passwords: Record<string, string> = {};
+  for (const [email, password] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof password === 'string' && password.length >= 8 && password.length <= 12) {
+      passwords[email.trim().toLowerCase()] = password;
+    }
+  }
+  return passwords;
+}
+
+function readLocalSetupPasswords(): Record<string, string> {
+  try {
+    return setupPasswords(JSON.parse(fs.readFileSync(STORED_SETUP_PASSWORDS, 'utf8')));
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalSetupPasswords(passwords: Record<string, string>) {
+  try {
+    fs.mkdirSync(path.dirname(STORED_SETUP_PASSWORDS), { recursive: true });
+    fs.writeFileSync(STORED_SETUP_PASSWORDS, JSON.stringify(passwords));
+  } catch (err) {
+    console.error('Could not store setup password locally', err);
+  }
+}
+
+async function readStoredSetupPasswords(db?: SupabaseClient | null): Promise<Record<string, string>> {
+  const local = readLocalSetupPasswords();
+  if (!db) return local;
+  try {
+    await ensureSetupCodeBucket(db);
+    const file = await db.storage.from(SETUP_CODE_BUCKET).download(SETUP_PASSWORD_OBJECT);
+    if (file.error || !file.data) return local;
+    return { ...local, ...setupPasswords(JSON.parse(await file.data.text())) };
+  } catch (err) {
+    console.error('Could not read stored setup passwords', err);
+    return local;
+  }
+}
+
+async function writeStoredSetupPasswords(db: SupabaseClient | null, passwords: Record<string, string>) {
+  writeLocalSetupPasswords(passwords);
+  if (!db) return;
+  try {
+    await ensureSetupCodeBucket(db);
+    const uploaded = await db.storage.from(SETUP_CODE_BUCKET).upload(
+      SETUP_PASSWORD_OBJECT,
+      JSON.stringify(passwords),
+      { upsert: true, contentType: 'application/json' },
+    );
+    if (uploaded.error) console.error('Could not store setup password', uploaded.error.message);
+  } catch (err) {
+    console.error('Could not store setup password', err);
+  }
+}
+
+async function rememberFirstSetupPassword(db: SupabaseClient, email: string, password: string) {
+  if (password.length < 8 || password.length > 12) return;
+  const passwords = await readStoredSetupPasswords(db);
+  const key = email.trim().toLowerCase();
+  if (passwords[key]) return;
+  passwords[key] = password;
+  await writeStoredSetupPasswords(db, passwords);
+}
+
+async function replaceStoredSetupPassword(db: SupabaseClient, email: string, password: string) {
+  if (password.length < 8 || password.length > 12) return;
+  const passwords = await readStoredSetupPasswords(db);
+  passwords[email.trim().toLowerCase()] = password;
+  await writeStoredSetupPasswords(db, passwords);
+}
+
 async function hashSetupCode(code: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
   const derivedKey = await new Promise<Buffer>((resolve, reject) => {
@@ -261,6 +338,7 @@ async function clearAuthorizedUsers(client: SupabaseClient, db: SupabaseClient) 
   const people = await db.from('authorized_users').select('email,auth_user_id,role');
   if (people.error || !people.data) return { ok: false as const, error: 'USER_LIST_UNCONFIRMED' };
   const storedCodes = await readStoredSetupCodes(db);
+  const storedPasswords = await readStoredSetupPasswords(db);
   let deletedUsers = 0;
   let keptAdmins = 0;
   for (const person of people.data) {
@@ -282,12 +360,14 @@ async function clearAuthorizedUsers(client: SupabaseClient, db: SupabaseClient) 
     }
     deletedUsers += 1;
     delete storedCodes[email];
+    delete storedPasswords[email];
     await db.from('employee_setup_codes').delete().eq('email', email);
     if (person.auth_user_id) {
       await db.auth.admin.deleteUser(String(person.auth_user_id));
     }
   }
   await writeStoredSetupCodes(db, storedCodes);
+  await writeStoredSetupPasswords(db, storedPasswords);
   return { ok: true as const, deletedUsers, keptAdmins };
 }
 
@@ -785,6 +865,8 @@ async function startServer() {
         });
       }
 
+      await rememberFirstSetupPassword(adminClient, email, password);
+
       return res.json({
         success: true,
         completed: true
@@ -822,7 +904,7 @@ async function startServer() {
       'POST /auth/users/remove', 'POST /auth/users/set-status',
       'GET /admin/top-prizes', 'POST /admin/set-top-count', 'POST /admin/set-top-prizes',
       'POST /admin/edit-prize-item', 'POST /admin/remove-prize-item',
-      'GET /admin/activation-recovery-status', 'GET /admin/activation-recovery-preflight', 'POST /admin/activation-recovery-review', 'POST /admin/set-setup-code',
+      'GET /admin/activation-recovery-status', 'GET /admin/activation-recovery-preflight', 'POST /admin/activation-recovery-review', 'POST /admin/set-setup-code', 'POST /admin/reset-password',
       'POST /admin/record-stage-winner', 'POST /admin/reset-draws', 'POST /admin/clear-event-data', 'POST /admin/demo-draw-next',
     ]);
     if (!allowed.has(`${req.method} ${endpoint}`)) {
@@ -1863,6 +1945,96 @@ async function startServer() {
 
         return res.json(data);
       }
+      if (req.method === 'POST' && endpoint === '/admin/reset-password') {
+        try {
+          const email = String(req.body?.email || '').trim().toLowerCase();
+          const password = req.body?.password;
+          if (
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+            typeof password !== 'string' ||
+            password.length < 8 ||
+            password.length > 12
+          ) {
+            return res.status(400).json({
+              success: false,
+              error: 'INVALID_PASSWORD_RESET'
+            });
+          }
+
+          const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+          if (!serviceKey) {
+            return res.status(503).json({
+              success: false,
+              error: 'SERVER_ADMIN_KEY_NOT_CONFIGURED'
+            });
+          }
+
+          const adminClient = createClient(SUPABASE_URL, serviceKey, {
+            auth: { persistSession: false, autoRefreshToken: false }
+          });
+
+          const { data: target, error: targetError } =
+            await adminClient.from('authorized_users')
+              .select('email,role,status,auth_user_id,password_setup_completed')
+              .eq('email', email)
+              .maybeSingle();
+
+          if (targetError) return dbFailure(targetError);
+
+          if (
+            !target ||
+            !['employee', 'admin'].includes(target.role) ||
+            target.status !== 'active' ||
+            !target.auth_user_id
+          ) {
+            return res.status(409).json({
+              success: false,
+              error: 'USER_NOT_ELIGIBLE_FOR_PASSWORD_RESET'
+            });
+          }
+
+          const updated = await adminClient.from('authorized_users')
+            .update({ password_setup_completed: true })
+            .eq('email', email)
+            .eq('auth_user_id', target.auth_user_id)
+            .select('email');
+
+          if (updated.error || !updated.data?.length) {
+            return res.status(502).json({
+              success: false,
+              error: 'PASSWORD_RESET_NOT_CONFIRMED'
+            });
+          }
+
+          const { error: passwordError } =
+            await adminClient.auth.admin.updateUserById(
+              target.auth_user_id,
+              { password, email_confirm: true }
+            );
+
+          if (passwordError) {
+            await adminClient.from('authorized_users')
+              .update({ password_setup_completed: target.password_setup_completed === true })
+              .eq('email', email)
+              .eq('auth_user_id', target.auth_user_id);
+            console.error('Password reset failed', passwordError.message);
+            return res.status(502).json({
+              success: false,
+              error: 'PASSWORD_RESET_FAILED'
+            });
+          }
+
+          await replaceStoredSetupPassword(adminClient, email, password);
+
+          return res.json({ success: true, email });
+        } catch (err) {
+          console.error('Password reset failed', err);
+          return res.status(503).json({
+            success: false,
+            error: 'PASSWORD_RESET_FAILED'
+          });
+        }
+      }
       if (req.method === 'POST' && endpoint === '/admin/set-setup-code') {
         try {
         const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1963,6 +2135,7 @@ async function startServer() {
 
         const setupStatuses = new Map<string, string>();
         let visibleSetupCodes: Record<string, string> = {};
+        let visibleSetupPasswords: Record<string, string> = {};
 
         if (admin) {
           const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -2005,6 +2178,7 @@ async function startServer() {
             }
           }
           visibleSetupCodes = storedCodes;
+          visibleSetupPasswords = await readStoredSetupPasswords(adminClient);
         }
 
         return res.json({
@@ -2021,6 +2195,13 @@ async function startServer() {
               /^[0-9]{6}$/.test(storedCode || '')
               ? storedCode
               : undefined;
+            const storedPassword = visibleSetupPasswords[emailKey];
+            const setupPassword = admin &&
+              typeof storedPassword === 'string' &&
+              storedPassword.length >= 8 &&
+              storedPassword.length <= 12
+              ? storedPassword
+              : undefined;
             return {
               email: u.email,
               role: u.role,
@@ -2031,7 +2212,8 @@ async function startServer() {
               passwordSetupCompleted: u.password_setup_completed,
               ...(admin ? {
                 setupCodeStatus,
-                ...(visibleCode ? { setupCode: visibleCode } : {})
+                ...(visibleCode ? { setupCode: visibleCode } : {}),
+                ...(setupPassword ? { setupPassword } : {}),
               } : {})
             };
           })
